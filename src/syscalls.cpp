@@ -1,8 +1,21 @@
 #include "syscalls.h"
 
 #include <fcntl.h>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <conio.h>
+#include <io.h>
+#include <windows.h>
+#else
 #include <poll.h>
 #include <unistd.h>
+#endif
 
 #include <chrono>
 #include <cerrno>
@@ -22,6 +35,29 @@ std::string trim(const std::string& s) {
   if (b == std::string::npos) return "";
   size_t e = s.find_last_not_of(" \t\r\n");
   return s.substr(b, e - b + 1);
+}
+
+#ifndef O_BINARY
+#define O_BINARY 0  // only Windows distinguishes text and binary files
+#endif
+
+// True when a character can be read from the console without blocking.
+bool stdinReady() {
+#ifdef _WIN32
+  HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+  switch (GetFileType(h)) {
+    case FILE_TYPE_CHAR: return _kbhit() != 0;
+    case FILE_TYPE_PIPE: {
+      DWORD avail = 0;
+      if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) return true;  // closed: a read sees EOF
+      return avail > 0;
+    }
+    default: return true;  // a file or NUL is always readable
+  }
+#else
+  struct pollfd p = {0, POLLIN, 0};
+  return poll(&p, 1, 0) > 0;
+#endif
 }
 
 int64_t nowMillis() {
@@ -66,7 +102,11 @@ void Syscalls::flush() {
 // On a terminal, show output as soon as the program prints it (e.g. progress output);
 // into a pipe or file, keep batching it for speed.
 static bool stdoutIsTty() {
+#ifdef _WIN32
+  static const bool tty = _isatty(_fileno(stdout)) != 0;
+#else
   static const bool tty = isatty(STDOUT_FILENO);
+#endif
   return tty;
 }
 
@@ -196,11 +236,11 @@ bool Syscalls::dispatch() {
       int flags = static_cast<int32_t>(r[A1]);
       int oflags;
       if (flags == 0)
-        oflags = O_RDONLY;
+        oflags = O_RDONLY | O_BINARY;
       else if (flags == 1)
-        oflags = O_WRONLY | O_CREAT | O_TRUNC;
+        oflags = O_WRONLY | O_CREAT | O_TRUNC | O_BINARY;
       else if (flags == 9)
-        oflags = O_WRONLY | O_CREAT | O_APPEND;
+        oflags = O_WRONLY | O_CREAT | O_APPEND | O_BINARY;
       else {
         r[V0] = static_cast<uint32_t>(-1);
         break;
@@ -433,8 +473,7 @@ uint32_t Syscalls::mmioRead(uint32_t addr) {
   if (word == 0xffff0000) {  // receiver control: ready bit
     flush();
     if (hooks_) return hooks_->inputReady() ? 1 : 0;
-    struct pollfd p = {0, POLLIN, 0};
-    return poll(&p, 1, 0) > 0 ? 1 : 0;
+    return stdinReady() ? 1 : 0;
   }
   if (word == 0xffff0004) {  // receiver data
     int ch = getChar();

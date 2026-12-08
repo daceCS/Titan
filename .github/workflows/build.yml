@@ -1,0 +1,131 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to attach mips-windows.zip to a release when a v* tag is pushed
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: make vim zip
+          pacboy: gcc:p
+
+      - name: Build mips.exe
+        run: make -j4 && ls -la build/mips.exe && ldd build/mips.exe
+
+      - name: Regression tests
+        run: ./tests/run_tests.sh
+
+      - name: Fused vs unfused equivalence
+        run: ./tests/fuse/check.sh
+
+      - name: Large memory (heap use beyond 4 MiB, lazily committed)
+        run: |
+          cat > /tmp/big.asm <<'EOF'
+                  .text
+          main:   li   $a0, 268435456     # sbrk 256 MiB
+                  li   $v0, 9
+                  syscall
+                  move $s0, $v0
+                  li   $t0, 0
+                  li   $t1, 65536         # touch one word every 4 KiB
+          fill:   sll  $t2, $t0, 12
+                  addu $t2, $t2, $s0
+                  sw   $t0, 0($t2)
+                  addiu $t0, $t0, 1
+                  bne  $t0, $t1, fill
+                  lw   $a0, -4096($t2)    # page 65534
+                  li   $v0, 1
+                  syscall
+                  li   $v0, 10
+                  syscall
+          EOF
+          out=$(./build/mips.exe nc /tmp/big.asm)
+          echo "$out"
+          [ "$out" = "65534" ]
+
+      - name: IDE server
+        run: |
+          ./build/mips.exe gui 8790 examples/hello.asm --no-open &
+          for i in $(seq 1 50); do curl -sf http://127.0.0.1:8790/api/config && break; sleep 0.2; done
+          echo
+          curl -sf http://127.0.0.1:8790/ | grep -q '<title>MIPS</title>'
+          curl -sf -X POST --data-binary @examples/hello.asm 'http://127.0.0.1:8790/api/assemble?path=hello.asm&sm=1' | tee /tmp/asm.json
+          grep -q '"ok":true' /tmp/asm.json
+          curl -sf -X POST 'http://127.0.0.1:8790/api/run?speed=0'
+          curl -sf -X POST --data-binary $'10\n' http://127.0.0.1:8790/api/input
+          sleep 1
+          curl -sf 'http://127.0.0.1:8790/api/state?con=0' | tee /tmp/state.json
+          grep -q '0 1 1 2 3 5 8 13 21 34' /tmp/state.json
+          taskkill //F //IM mips.exe || true
+
+      - name: Double-click start (no arguments)
+        run: |
+          ./build/mips.exe > /tmp/app.log 2>&1 &
+          for i in $(seq 1 50); do curl -sf http://127.0.0.1:8765/api/files && break; sleep 0.2; done | tee /tmp/files.json
+          echo
+          cat /tmp/app.log
+          grep -q 'hello.asm' /tmp/files.json
+          ls "$(cygpath "$USERPROFILE")/Documents/MIPS/hello.asm"
+          taskkill //F //IM mips.exe || true
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp build/mips.exe dist/
+          cat > dist/README.txt <<'EOF'
+          MIPS - a fast, MARS-compatible MIPS assembler, simulator and IDE
+
+          Double-click mips.exe to open the IDE in your web browser. Your programs
+          are kept in Documents\MIPS, which starts with an example, hello.asm.
+          Keep the MIPS console window open while you work; close it to quit.
+
+          Windows may warn that the app is from an unknown publisher: click
+          "More info", then "Run anyway".
+
+          From a terminal:   mips nc program.asm      run a program
+                             mips h                   all options
+
+          https://github.com/daceCS/PowerMIPS
+          EOF
+          sed -i 's/$/\r/' dist/README.txt
+          cd dist && zip -9 ../mips-windows.zip mips.exe README.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mips-windows
+          path: mips-windows.zip
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" mips-windows.zip --clobber --repo "${{ github.repository }}"
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make -j4
+      - name: Test
+        run: make test
+      - name: App bundle
+        run: make app

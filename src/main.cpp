@@ -1,6 +1,19 @@
 // MIPS command line: a MARS-compatible "java -jar Mars.jar ..." replacement.
 #include <sys/stat.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -14,6 +27,9 @@
 #include "cpu.h"
 #include "gui.h"
 #include "syscalls.h"
+#ifdef _WIN32
+#include "hello_asm.h"  // examples/hello.asm, embedded at build time
+#endif
 
 namespace {
 
@@ -23,6 +39,7 @@ R"(MIPS - a MARS-compatible MIPS assembler and runtime simulator in C++
 
 Usage: mips [options] program.asm [more.asm ...] [pa arg1 arg2 ...]
        mips gui [port] [file.asm] [--no-open]   (MARS-style IDE in the browser)
+       (on Windows, starting mips.exe with no arguments opens the IDE)
 
 Options (MARS spelling; a leading '-' is also accepted):
   a          assemble only, do not simulate
@@ -133,9 +150,44 @@ bool doDump(const DumpReq& d, CPU& cpu, const Program& prog) {
   return true;
 }
 
+#ifdef _WIN32
+// Started with no arguments (double-clicked in Explorer): open the IDE in the
+// browser, with %USERPROFILE%\Documents\MIPS as the workspace and an example
+// program in it the first time.
+int runWindowsApp() {
+  const char* home = getenv("USERPROFILE");
+  std::string dir = std::string(home ? home : ".") + "\\Documents";
+  _mkdir(dir.c_str());
+  dir += "\\MIPS";
+  _mkdir(dir.c_str());
+  if (_chdir(dir.c_str()) != 0) {
+    fprintf(stderr, "cannot open the workspace folder %s\n", dir.c_str());
+    return 1;
+  }
+  struct stat st;
+  if (stat("hello.asm", &st) != 0) {
+    FILE* f = fopen("hello.asm", "wb");
+    if (f) {
+      fwrite(hello_asm, 1, hello_asm_len, f);
+      fclose(f);
+    }
+  }
+  SetConsoleTitleA("MIPS");
+  printf("MIPS  (workspace: %s)\n", dir.c_str());
+  return runGui(0, "hello.asm", true);
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  // Programs print "\n" line endings exactly as on macOS and Linux, and UTF-8 text.
+  _setmode(_fileno(stdout), _O_BINARY);
+  _setmode(_fileno(stderr), _O_BINARY);
+  SetConsoleOutputCP(CP_UTF8);
+  if (argc == 1) return runWindowsApp();
+#endif
   std::vector<std::string> files, progArgs, regsToShow;
   std::vector<DumpReq> dumps;
   bool assembleOnly = false, banner = true, showIc = false, showStats = false, startMain = false;

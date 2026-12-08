@@ -2,13 +2,33 @@
 // runs on a background thread. The page itself is embedded (src/gui/index.html).
 #include "gui.h"
 
-#include <arpa/inet.h>
 #include <dirent.h>
+#include <sys/stat.h>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <shellapi.h>
+#include <windows.h>
+using sock_t = SOCKET;
+static void closeSock(sock_t s) { closesocket(s); }
+static bool sockValid(sock_t s) { return s != INVALID_SOCKET; }
+#else
+#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
 #include <unistd.h>
+using sock_t = int;
+static void closeSock(sock_t s) { close(s); }
+static bool sockValid(sock_t s) { return s >= 0; }
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -108,9 +128,10 @@ std::vector<std::string> splitArgs(const std::string& s) {
   return out;
 }
 
-// Only relative paths inside the working directory, no "..".
+// Only relative paths inside the working directory, no "..", no drive letters.
 bool safePath(const std::string& p) {
-  if (p.empty() || p[0] == '/' || p.find("..") != std::string::npos) return false;
+  if (p.empty() || p[0] == '/' || p[0] == '\\' || p.find("..") != std::string::npos) return false;
+  if (p.find(':') != std::string::npos) return false;
   return true;
 }
 bool isAsm(const std::string& p) {
@@ -483,12 +504,12 @@ struct Response {
   std::string body;
 };
 
-bool readRequest(int fd, Request& req) {
+bool readRequest(sock_t fd, Request& req) {
   std::string data;
   char buf[65536];
   size_t headerEnd = std::string::npos;
   while (headerEnd == std::string::npos) {
-    ssize_t n = recv(fd, buf, sizeof buf, 0);
+    auto n = recv(fd, buf, static_cast<int>(sizeof buf), 0);
     if (n <= 0) return false;
     data.append(buf, n);
     headerEnd = data.find("\r\n\r\n");
@@ -508,7 +529,7 @@ bool readRequest(int fd, Request& req) {
   if (contentLength > (64u << 20)) return false;
   req.body = data.substr(headerEnd + 4);
   while (req.body.size() < contentLength) {
-    ssize_t n = recv(fd, buf, sizeof buf, 0);
+    auto n = recv(fd, buf, static_cast<int>(sizeof buf), 0);
     if (n <= 0) return false;
     req.body.append(buf, n);
   }
@@ -526,7 +547,7 @@ bool readRequest(int fd, Request& req) {
   return true;
 }
 
-void sendResponse(int fd, const Response& r) {
+void sendResponse(sock_t fd, const Response& r) {
   std::ostringstream h;
   h << "HTTP/1.1 " << r.code << (r.code == 200 ? " OK" : " Error") << "\r\n"
     << "Content-Type: " << r.type << "\r\n"
@@ -535,7 +556,7 @@ void sendResponse(int fd, const Response& r) {
   std::string out = h.str() + r.body;
   size_t off = 0;
   while (off < out.size()) {
-    ssize_t n = send(fd, out.data() + off, out.size() - off, 0);
+    auto n = send(fd, out.data() + off, static_cast<int>(std::min<size_t>(out.size() - off, 1u << 30)), 0);
     if (n <= 0) break;
     off += static_cast<size_t>(n);
   }
@@ -622,14 +643,27 @@ Response handle(Session& s, const Request& req, const std::string& initialFile) 
 }  // namespace
 
 int runGui(int port, const std::string& initialFile, bool openBrowser) {
+#ifdef _WIN32
+  WSADATA wsa;
+  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+    fprintf(stderr, "cannot start Windows sockets\n");
+    return 1;
+  }
+#else
   signal(SIGPIPE, SIG_IGN);
-  int srv = socket(AF_INET, SOCK_STREAM, 0);
-  if (srv < 0) {
+#endif
+  sock_t srv = socket(AF_INET, SOCK_STREAM, 0);
+  if (!sockValid(srv)) {
     perror("socket");
     return 1;
   }
   int one = 1;
+#ifdef _WIN32
+  // Windows' SO_REUSEADDR would let two servers share a port; ask for the opposite.
+  setsockopt(srv, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&one), sizeof one);
+#else
   setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  // local only
@@ -639,29 +673,45 @@ int runGui(int port, const std::string& initialFile, bool openBrowser) {
   for (port = first;; port++) {
     addr.sin_port = htons(static_cast<uint16_t>(port));
     if (bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) break;
-    if (errno != EADDRINUSE || port >= last) {
-      fprintf(stderr, "cannot listen on 127.0.0.1:%d (%s)\n", port, strerror(errno));
+#ifdef _WIN32
+    int e = WSAGetLastError();
+    bool inUse = e == WSAEADDRINUSE || e == WSAEACCES;
+#else
+    int e = errno;
+    bool inUse = e == EADDRINUSE;
+#endif
+    if (!inUse || port >= last) {
+      fprintf(stderr, "cannot listen on 127.0.0.1:%d (error %d)\n", port, e);
       return 1;
     }
   }
   listen(srv, 32);
   std::string url = "http://127.0.0.1:" + std::to_string(port) + "/";
+#ifdef _WIN32
+  printf("MIPS is running at %s\nKeep this window open while you use it; close it to quit.\n", url.c_str());
+#else
   printf("MIPS GUI running at %s  (Ctrl+C to quit)\n", url.c_str());
+#endif
   fflush(stdout);
   if (openBrowser) {
+#ifdef _WIN32
+    if (reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+      fprintf(stderr, "could not open a browser; visit %s\n", url.c_str());
+#else
 #ifdef __APPLE__
     std::string cmd = "open '" + url + "' >/dev/null 2>&1 &";
 #else
     std::string cmd = "xdg-open '" + url + "' >/dev/null 2>&1 &";
 #endif
     if (system(cmd.c_str()) != 0) fprintf(stderr, "could not open a browser; visit %s\n", url.c_str());
+#endif
   }
   Session session;
   for (;;) {
-    int fd = accept(srv, nullptr, nullptr);
-    if (fd < 0) continue;
+    sock_t fd = accept(srv, nullptr, nullptr);
+    if (!sockValid(fd)) continue;
     Request req;
     if (readRequest(fd, req)) sendResponse(fd, handle(session, req, initialFile));
-    close(fd);
+    closeSock(fd);
   }
 }

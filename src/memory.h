@@ -7,8 +7,19 @@
 #include <cstring>
 #include <string>
 
-#include <sys/mman.h>
 #include <cstdio>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 
 struct DecodedInst {
   uint8_t op;  // 0 = not decoded yet
@@ -30,23 +41,39 @@ constexpr uint32_t NUM_PAGES = 1u << (32 - PAGE_SHIFT);
 
 // The whole 4 GiB address space is one lazily committed anonymous mapping, so an
 // access is a single host load or store at base + address (untouched pages read
-// as zero, as before). Decode caches are kept per 4 KiB page, only for pages that
+// as zero, as before). On Windows the span is reserved and a vectored exception
+// handler commits 64 KiB chunks the first time they are touched (see lazyCommit). Decode caches are kept per 4 KiB page, only for pages that
 // have been executed; a store into such a page clears the decode of that word.
 class Memory {
  public:
   Memory() {
+#ifdef _WIN32
+    void* p = VirtualAlloc(nullptr, kSpan, MEM_RESERVE, PAGE_NOACCESS);
+    if (!p) {
+      fprintf(stderr, "cannot reserve the 4 GiB simulated address space (error %lu)\n", GetLastError());
+      abort();
+    }
+    base_ = static_cast<uint8_t*>(p);
+    registerSpan(base_);
+#else
     void* p = mmap(nullptr, kSpan, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (p == MAP_FAILED) {
       perror("mmap of the 4 GiB simulated address space");
       abort();
     }
     base_ = static_cast<uint8_t*>(p);
+#endif
     dec_ = static_cast<DecodedInst**>(calloc(NUM_PAGES, sizeof(DecodedInst*)));
   }
   ~Memory() {
     for (uint32_t i = 0; i < NUM_PAGES; i++) free(dec_[i]);
     free(dec_);
+#ifdef _WIN32
+    unregisterSpan(base_);
+    VirtualFree(base_, 0, MEM_RELEASE);
+#else
     munmap(base_, kSpan);
+#endif
   }
   Memory(const Memory&) = delete;
   Memory& operator=(const Memory&) = delete;
@@ -120,6 +147,50 @@ class Memory {
   }
 
  private:
+#ifdef _WIN32
+  // Spans of all live Memory objects (the GUI keeps one per session), checked by
+  // the exception handler. A fault inside a span commits the 64 KiB chunk around
+  // it, zero-filled, and retries the instruction; anything else is passed on.
+  static constexpr int kMaxSpans = 16;
+  static inline uint8_t* volatile spans_[kMaxSpans] = {};
+  static inline SRWLOCK lock_ = SRWLOCK_INIT;
+  static inline PVOID handler_ = nullptr;
+
+  static LONG CALLBACK lazyCommit(PEXCEPTION_POINTERS ep) {
+    const EXCEPTION_RECORD* er = ep->ExceptionRecord;
+    if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2)
+      return EXCEPTION_CONTINUE_SEARCH;
+    uint8_t* addr = reinterpret_cast<uint8_t*>(er->ExceptionInformation[1]);
+    for (int i = 0; i < kMaxSpans; i++) {
+      uint8_t* b = spans_[i];
+      if (b && addr >= b && addr < b + kSpan) {
+        size_t off = static_cast<size_t>(addr - b) & ~size_t{0xffff};
+        size_t len = std::min<size_t>(0x10000, kSpan - off);
+        if (VirtualAlloc(b + off, len, MEM_COMMIT, PAGE_READWRITE)) return EXCEPTION_CONTINUE_EXECUTION;
+        return EXCEPTION_CONTINUE_SEARCH;  // out of memory: let it crash
+      }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+  }
+  static void registerSpan(uint8_t* b) {
+    AcquireSRWLockExclusive(&lock_);
+    if (!handler_) handler_ = AddVectoredExceptionHandler(1, lazyCommit);
+    bool placed = false;
+    for (int i = 0; i < kMaxSpans && !placed; i++)
+      if (!spans_[i]) { spans_[i] = b; placed = true; }
+    ReleaseSRWLockExclusive(&lock_);
+    if (!placed) {
+      fprintf(stderr, "too many simulated address spaces\n");
+      abort();
+    }
+  }
+  static void unregisterSpan(uint8_t* b) {
+    AcquireSRWLockExclusive(&lock_);
+    for (int i = 0; i < kMaxSpans; i++)
+      if (spans_[i] == b) spans_[i] = nullptr;
+    ReleaseSRWLockExclusive(&lock_);
+  }
+#endif
   // 4 GiB plus slack, so an access that starts near the top of the space stays mapped.
   static constexpr size_t kSpan = (size_t{1} << 32) + 65536;
   uint8_t* base_;

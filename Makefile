@@ -2,6 +2,12 @@ CXX ?= clang++
 # -ffp-contract=off keeps every MIPS FP instruction a separately rounded IEEE op.
 CXXFLAGS ?= -std=c++17 -O3 -Wall -Wextra -Wno-unused-parameter -ffp-contract=off
 
+LDFLAGS ?=
+# Windows (MSYS2 / MinGW-w64): one self-contained mips.exe.
+ifeq ($(OS),Windows_NT)
+  LDFLAGS += -static -lws2_32
+endif
+
 SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp
 OBJS := $(SRCS:src/%.cpp=build/%.o)
 APP  := build/MIPS.app
@@ -9,14 +15,17 @@ APP  := build/MIPS.app
 all: build/mips
 
 build/mips: $(OBJS)
-	$(CXX) $(CXXFLAGS) -o $@ $(OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJS) $(LDFLAGS)
 
-build/%.o: src/%.cpp src/*.h build/gui_html.h | build
+build/%.o: src/%.cpp src/*.h build/gui_html.h build/hello_asm.h | build
 	$(CXX) $(CXXFLAGS) -Ibuild -c -o $@ $<
 
-# The GUI page is embedded in the binary.
+# The GUI page is embedded in the binary, and so is the example program
+# (the Windows build writes it into a new workspace).
 build/gui_html.h: src/gui/index.html | build
 	cd src/gui && xxd -i index.html > ../../build/gui_html.h
+build/hello_asm.h: examples/hello.asm | build
+	cd examples && xxd -i hello.asm > ../build/hello_asm.h
 
 # Native macOS app: a window around the GUI, with the simulator inside.
 app: $(APP)
@@ -37,6 +46,7 @@ DIST := build/dist
 dist:
 	rm -rf $(DIST) && mkdir -p $(DIST)/arm64 $(DIST)/x86_64
 	cd src/gui && xxd -i index.html > ../../$(DIST)/gui_html.h
+	cd examples && xxd -i hello.asm > ../$(DIST)/hello_asm.h
 	for a in arm64 x86_64; do \
 	  $(CXX) $(CXXFLAGS) -arch $$a -mmacosx-version-min=13.3 -I$(DIST) -o $(DIST)/$$a/mips-cli $(SRCS) && \
 	  swiftc -O -target $$a-apple-macos13.3 -o $(DIST)/$$a/app-shell app/MIPSApp.swift -framework Cocoa -framework WebKit || exit 1; \
