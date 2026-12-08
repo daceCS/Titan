@@ -1,0 +1,6 @@
+heap ok 1234
+wrote 11
+read 11: hello file
+int 42
+float 3.5
+string hello

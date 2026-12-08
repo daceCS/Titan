@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MIPS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --border: #d6d9de; --text: #1d2330; --muted: #6b7280;
+  --accent: #2563eb; --accent-soft: #dbe7ff; --pc: #fff3b0; --bp: #dc2626; --changed: #d1fae5;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --kw: #7c3aed; --reg: #b45309; --num: #047857; --str: #be123c; --cmt: #6b7280; --dir: #0369a1; --lbl: #1d4ed8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171c; --panel: #1d2027; --border: #2f343e; --text: #e5e7eb; --muted: #9aa1ad;
+    --accent: #60a5fa; --accent-soft: #1e3a5f; --pc: #4a4215; --bp: #f87171; --changed: #134e3a;
+    --kw: #c4b5fd; --reg: #fbbf24; --num: #6ee7b7; --str: #fda4af; --cmt: #7d8594; --dir: #7dd3fc; --lbl: #93c5fd;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text);
+  display: grid; grid-template-rows: auto 1fr; }
+button, select, input { font: inherit; color: inherit; }
+header { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
+header .brand { font-weight: 700; margin-right: 6px; letter-spacing: .3px; }
+header .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+button { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button kbd { font-size: 10px; opacity: .7; margin-left: 4px; font-family: var(--mono); }
+select, input[type=text] { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+#args { width: 340px; font-family: var(--mono); font-size: 12px; }
+label.inline { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+#status { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; background: var(--bg); border: 1px solid var(--border); white-space: nowrap; }
+#status.running { background: #dcfce7; color: #166534; border-color: #86efac; }
+#status.paused, #status.input { background: #fef9c3; color: #854d0e; border-color: #fde047; }
+#status.error { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+#status.done { background: var(--accent-soft); color: var(--accent); }
+#metrics { color: var(--muted); font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+
+main { display: grid; grid-template-columns: 1fr 330px; grid-template-rows: 1fr 210px; gap: 8px; padding: 8px; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); padding: 0 6px; flex: none; align-items: flex-end; }
+.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px; background: none; color: var(--muted); }
+.tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs .right { margin-left: auto; align-self: center; color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+.tabbody { flex: 1; min-height: 0; display: none; }
+.tabbody.active { display: flex; flex-direction: column; }
+#left { grid-row: 1; grid-column: 1; }
+#regs { grid-row: 1 / span 2; grid-column: 2; }
+#bottom { grid-row: 2; grid-column: 1; }
+@media (max-width: 1050px) {
+  main { grid-template-columns: 1fr; grid-template-rows: minmax(380px, 1fr) 200px 260px; }
+  #left { grid-row: 1; grid-column: 1; } #bottom { grid-row: 2; grid-column: 1; } #regs { grid-row: 3; grid-column: 1; }
+  #args { width: 220px; }
+  .exec { grid-template-rows: 1fr 190px; }
+}
+
+/* editor */
+.editor { position: relative; flex: 1; display: flex; min-height: 0; font-family: var(--mono); font-size: 13px; line-height: 19px; }
+.gutter { flex: none; width: 52px; overflow: hidden; text-align: right; padding: 6px 8px 6px 0; color: var(--muted); background: var(--bg); border-right: 1px solid var(--border); user-select: none; }
+.gutter div { height: 19px; }
+.gutter div.err { color: var(--bp); font-weight: 700; }
+.gutter div.cur { background: var(--pc); color: var(--text); }
+.code { position: relative; flex: 1; min-width: 0; }
+.code pre, .code textarea { position: absolute; inset: 0; margin: 0; padding: 6px 10px; font: inherit; line-height: inherit; white-space: pre; overflow: auto; tab-size: 8; border: 0; }
+.code pre { pointer-events: none; color: var(--text); }
+.code textarea { background: transparent; color: transparent; caret-color: var(--text); resize: none; outline: none; }
+.code textarea::selection { background: var(--accent-soft); color: transparent; }
+.t-k { color: var(--kw); font-weight: 600; } .t-r { color: var(--reg); } .t-n { color: var(--num); }
+.t-s { color: var(--str); } .t-c { color: var(--cmt); font-style: italic; } .t-d { color: var(--dir); } .t-l { color: var(--lbl); font-weight: 600; }
+
+/* execute */
+.exec { display: grid; grid-template-rows: 1fr 230px; flex: 1; min-height: 0; }
+.scroll { overflow: auto; min-height: 0; }
+table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; }
+th { position: sticky; top: 0; background: var(--bg); text-align: left; font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--border); z-index: 1; font-family: -apple-system, sans-serif; }
+td { padding: 1px 8px; white-space: pre; border-bottom: 1px solid transparent; }
+#textTable tr:hover td { background: var(--bg); }
+#textTable tr.pc td { background: var(--pc); }
+#textTable tr.bp td:first-child { color: var(--bp); }
+td.bpcell { width: 26px; cursor: pointer; text-align: center; color: transparent; }
+td.bpcell:hover { color: var(--muted); }
+tr.bp td.bpcell { color: var(--bp); }
+td.addr { color: var(--muted); }
+td.lbl { color: var(--lbl); }
+.memhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg); }
+.memhead input { width: 110px; font-family: var(--mono); font-size: 12px; }
+.memhead button { padding: 2px 8px; font-size: 12px; }
+#memTable td.chg { background: var(--changed); }
+
+/* registers */
+#regs table td { padding: 2px 8px; }
+#regs table td:first-child { font-weight: 600; }
+#regs tr.chg td { background: var(--changed); }
+#regs td.num { color: var(--muted); }
+
+/* console */
+.console { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 10px; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+#messages .err { color: var(--bp); } #messages .warn { color: #b45309; } #messages .ok { color: #15803d; }
+.inputrow { display: flex; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--border); flex: none; }
+.inputrow input { flex: 1; font-family: var(--mono); }
+.inputrow.waiting input { border-color: #eab308; box-shadow: 0 0 0 2px #fde04755; }
+.hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">MIPS</span>
+  <select id="fileSel" title="Open a .asm file from this folder"></select>
+  <button id="btnNew" title="New file">New</button>
+  <button id="btnSave" title="Save (Ctrl/Cmd+S)">Save</button>
+  <span class="sep"></span>
+  <button id="btnAsm" title="Assemble (F3)">Assemble<kbd>F3</kbd></button>
+  <button id="btnRun" class="primary" title="Run (F5)">Run<kbd>F5</kbd></button>
+  <button id="btnStep" title="Step one instruction (F7)">Step<kbd>F7</kbd></button>
+  <button id="btnPause" title="Pause (F9)">Pause<kbd>F9</kbd></button>
+  <button id="btnReset" title="Reset (F12)">Reset<kbd>F12</kbd></button>
+  <label class="inline" title="Run speed">Speed
+    <select id="speed">
+      <option value="0">max</option><option value="1000">1000 inst/s</option><option value="100">100 inst/s</option>
+      <option value="30">30 inst/s</option><option value="10">10 inst/s</option><option value="2">2 inst/s</option>
+    </select></label>
+  <span class="sep"></span>
+  <label class="inline">Args <input type="text" id="args" placeholder="program arguments ($a0/$a1)" spellcheck="false"></label>
+  <label class="inline" title="Start at the label main"><input type="checkbox" id="optSm" checked>main</label>
+  <label class="inline" title="Delayed branching"><input type="checkbox" id="optDb">delayed br.</label>
+  <span id="metrics"></span>
+  <span id="status">no program</span>
+</header>
+<main>
+  <section class="panel" id="left">
+    <div class="tabs">
+      <button data-tab="edit" class="active">Edit</button>
+      <button data-tab="exec">Execute</button>
+      <span class="right" id="fileLabel"></span>
+    </div>
+    <div class="tabbody active" id="tab-edit">
+      <div class="editor">
+        <div class="gutter" id="gutter"></div>
+        <div class="code"><pre id="hl" aria-hidden="true"></pre><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+      </div>
+    </div>
+    <div class="tabbody" id="tab-exec">
+      <div class="exec">
+        <div class="scroll" id="textScroll">
+          <table id="textTable"><thead><tr><th title="Click to toggle a breakpoint">Bkpt</th><th>Address</th><th>Code</th><th>Basic</th><th>Line</th><th>Source</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div style="display:flex;flex-direction:column;min-height:0">
+          <div class="memhead">
+            <b>Data segment</b>
+            <input type="text" id="memAddr" value="0x10010000" spellcheck="false" title="Address (hex), register ($sp) or label">
+            <button data-mem="0x10010000">.data</button><button data-mem="0x10040000">heap</button>
+            <button data-mem="$gp">$gp</button><button data-mem="$sp">$sp</button><button data-mem="0x90000000">.kdata</button><button data-mem="0x00400000">.text</button>
+            <button id="memPrev" title="Previous page">◀</button><button id="memNext" title="Next page">▶</button>
+            <label class="inline"><select id="memFmt"><option value="hex">hex</option><option value="dec">decimal</option><option value="ascii">ascii</option><option value="float">float</option></select></label>
+          </div>
+          <div class="scroll"><table id="memTable"><thead></thead><tbody></tbody></table></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="regs">
+    <div class="tabs">
+      <button data-rtab="gpr" class="active">Registers</button>
+      <button data-rtab="fpr">Coproc 1</button>
+      <button data-rtab="cp0">Coproc 0</button>
+      <span class="right"><label class="inline"><input type="checkbox" id="regDec">dec</label></span>
+    </div>
+    <div class="scroll" style="flex:1"><table id="regTable"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="panel" id="bottom">
+    <div class="tabs">
+      <button data-btab="console" class="active">Run I/O</button>
+      <button data-btab="messages">Messages</button>
+      <span class="right"><button id="btnClear" style="padding:1px 8px">Clear</button></span>
+    </div>
+    <div class="tabbody active" id="tab-console">
+      <pre class="console" id="console"></pre>
+      <div class="inputrow" id="inputRow"><input type="text" id="stdin" placeholder="Program input — press Enter to send a line" spellcheck="false"></div>
+    </div>
+    <div class="tabbody" id="tab-messages"><pre class="console" id="messages"></pre></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const hex = v => "0x" + (v >>> 0).toString(16).padStart(8, "0");
+const esc = s => s.replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+const REGS = ["zero","at","v0","v1","a0","a1","a2","a3","t0","t1","t2","t3","t4","t5","t6","t7",
+              "s0","s1","s2","s3","s4","s5","s6","s7","t8","t9","k0","k1","gp","sp","fp","ra"];
+
+const S = {
+  path: "", dirty: false, asmSource: null, asmArgs: null, status: "empty", st: null, prevSt: null,
+  rows: [], rowByAddr: new Map(), symbols: [], bps: new Set(), conEnd: 0, errLines: new Set(),
+  memAddr: 0x10010000, memPrev: null, polling: false, tab: "edit",
+};
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const ct = r.headers.get("content-type") || "";
+  const body = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(body && body.error ? body.error : r.statusText);
+  return body;
+}
+const post = (path, body = "") => api(path, {method: "POST", body});
+
+function msg(text, cls = "") {
+  const m = $("messages");
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = text;
+  m.appendChild(line);
+  m.scrollTop = m.scrollHeight;
+}
+
+/* ---------- editor ---------- */
+const MNEMONIC = /^(add|addu|addi|addiu|sub|subu|and|andi|or|ori|xor|xori|nor|not|slt|sltu|slti|sltiu|sll|srl|sra|sllv|srlv|srav|lui|li|la|move|mult|multu|div|divu|mul|mulu|mulo|mulou|madd|maddu|msub|msubu|mfhi|mflo|mthi|mtlo|rem|remu|abs|neg|negu|rol|ror|seq|sne|sge|sgeu|sgt|sgtu|sle|sleu|clz|clo|movn|movz|movf|movt|lb|lbu|lh|lhu|lw|lwl|lwr|ll|sb|sh|sw|swl|swr|sc|ld|sd|ulw|ush|ulh|ulhu|usw|lwc1|ldc1|swc1|sdc1|l\.s|l\.d|s\.s|s\.d|mfc0|mtc0|mfc1|mtc1|mfc1\.d|mtc1\.d|j|jal|jr|jalr|b|bal|beq|bne|beqz|bnez|blt|bltu|ble|bleu|bgt|bgtu|bge|bgeu|bltz|blez|bgtz|bgez|bltzal|bgezal|bc1t|bc1f|syscall|break|eret|nop|teq|teqi|tne|tnei|tge|tgeu|tgei|tgeiu|tlt|tltu|tlti|tltiu|(add|sub|mul|div|abs|neg|mov|sqrt|cvt\.[swd]|round\.w|trunc\.w|ceil\.w|floor\.w|c\.eq|c\.lt|c\.le|movn|movz|movt|movf)\.[sdw])$/i;
+
+function highlightLine(line) {
+  let out = "", i = 0;
+  const n = line.length;
+  let sawOp = false;
+  while (i < n) {
+    const c = line[i];
+    if (c === "#") { out += `<span class="t-c">${esc(line.slice(i))}</span>`; break; }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && line[j] !== c) j += line[j] === "\\" ? 2 : 1;
+      out += `<span class="t-s">${esc(line.slice(i, j + 1))}</span>`; i = j + 1; continue;
+    }
+    const m = /^[$%]?[A-Za-z_.][\w.$]*:?|^-?(0x[0-9a-fA-F]+|\d+(\.\d+)?([eE][-+]?\d+)?)/.exec(line.slice(i));
+    if (m) {
+      const t = m[0];
+      let cls = "";
+      if (t[0] === "$") cls = "t-r";
+      else if (t[0] === "%") cls = "t-r";
+      else if (/^-?\d/.test(t)) cls = "t-n";
+      else if (t.endsWith(":")) cls = "t-l";
+      else if (t[0] === ".") cls = "t-d";
+      else if (!sawOp && MNEMONIC.test(t)) { cls = "t-k"; sawOp = true; }
+      if (cls !== "t-l" && cls !== "") sawOp = sawOp || cls === "t-d";
+      out += cls ? `<span class="${cls}">${esc(t)}</span>` : esc(t);
+      i += t.length; continue;
+    }
+    out += esc(c); i++;
+  }
+  return out;
+}
+
+let hlPending = false;
+function renderEditor() {
+  hlPending = false;
+  const text = $("src").value;
+  const lines = text.split("\n");
+  $("hl").innerHTML = lines.map(highlightLine).join("\n") + "\n";
+  const cur = S.tab === "edit" && S.st && S.st.pcLine && S.st.path === S.path ? S.st.pcLine : 0;
+  let g = "";
+  for (let k = 1; k <= lines.length; k++)
+    g += `<div class="${S.errLines.has(k) ? "err" : ""}${k === cur ? " cur" : ""}">${k}</div>`;
+  $("gutter").innerHTML = g;
+  syncScroll();
+}
+function scheduleRender() { if (!hlPending) { hlPending = true; requestAnimationFrame(renderEditor); } }
+function syncScroll() {
+  const t = $("src");
+  $("hl").scrollTop = t.scrollTop; $("hl").scrollLeft = t.scrollLeft;
+  $("gutter").scrollTop = t.scrollTop;
+}
+$("src").addEventListener("input", () => { S.dirty = true; updateFileLabel(); scheduleRender(); });
+$("src").addEventListener("scroll", syncScroll);
+$("src").addEventListener("keydown", e => {
+  if (e.key === "Tab" && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    document.execCommand("insertText", false, "\t");
+  }
+});
+function gotoLine(line) {
+  const t = $("src");
+  const lines = t.value.split("\n");
+  let pos = 0;
+  for (let k = 0; k < line - 1 && k < lines.length; k++) pos += lines[k].length + 1;
+  switchTab("edit");
+  t.focus();
+  t.setSelectionRange(pos, pos + (lines[line - 1] || "").length);
+  t.scrollTop = Math.max(0, (line - 6) * 19);
+}
+
+function updateFileLabel() {
+  $("fileLabel").textContent = (S.path || "untitled.asm") + (S.dirty ? " •" : "");
+  document.title = (S.dirty ? "• " : "") + (S.path || "untitled.asm") + " — MIPS";
+}
+
+/* ---------- files ---------- */
+async function loadFileList(select) {
+  const files = await api("/api/files");
+  const sel = $("fileSel");
+  sel.innerHTML = `<option value="">Open file…</option>` + files.map(f => `<option>${esc(f)}</option>`).join("");
+  if (select && files.includes(select)) sel.value = select;
+}
+async function openFile(path) {
+  if (S.dirty && !confirm("Discard unsaved changes?")) { $("fileSel").value = S.path; return false; }
+  const text = await api("/api/file?path=" + encodeURIComponent(path));
+  $("src").value = text;
+  S.path = path; S.dirty = false; S.errLines.clear();
+  $("fileSel").value = path;
+  updateFileLabel(); renderEditor(); switchTab("edit");
+  $("src").scrollTop = 0;
+  return true;
+}
+$("fileSel").addEventListener("change", e => { if (e.target.value) openFile(e.target.value).catch(err => msg(err.message, "err")); });
+$("btnNew").addEventListener("click", () => {
+  if (S.dirty && !confirm("Discard unsaved changes?")) return;
+  const name = prompt("New file name (.asm, inside this folder):", "untitled.asm");
+  if (!name) return;
+  S.path = name.endsWith(".asm") || name.endsWith(".s") ? name : name + ".asm";
+  $("src").value = ".data\nmsg: .asciiz \"Hello, MIPS!\\n\"\n\n.text\nmain:\n\tli $v0, 4\n\tla $a0, msg\n\tsyscall\n\n\tli $v0, 10\n\tsyscall\n";
+  S.dirty = true; S.errLines.clear(); $("fileSel").value = "";
+  updateFileLabel(); renderEditor(); switchTab("edit");
+});
+async function save() {
+  if (!S.path) {
+    const name = prompt("Save as (.asm, inside this folder):", "untitled.asm");
+    if (!name) return;
+    S.path = name;
+  }
+  try {
+    await post("/api/save?path=" + encodeURIComponent(S.path), $("src").value);
+    S.dirty = false; updateFileLabel();
+    msg("Saved " + S.path, "ok");
+    loadFileList(S.path);
+  } catch (e) { msg("Save failed: " + e.message, "err"); switchBottom("messages"); }
+}
+$("btnSave").addEventListener("click", save);
+
+/* ---------- assemble / run ---------- */
+async function assemble() {
+  const src = $("src").value, args = $("args").value;
+  const q = new URLSearchParams({path: S.path || "untitled.asm", args, sm: $("optSm").checked ? "1" : "0", db: $("optDb").checked ? "1" : "0"});
+  $("messages").textContent = "";
+  S.errLines.clear();
+  let r;
+  try { r = await post("/api/assemble?" + q, src); }
+  catch (e) { msg(e.message, "err"); switchBottom("messages"); return false; }
+  for (const w of r.warnings) msg(w, "warn");
+  for (const e of r.errors) {
+    msg(e, "err");
+    const m = /line (\d+)/.exec(e);
+    if (m) S.errLines.add(+m[1]);
+  }
+  S.conEnd = 0; $("console").textContent = "";
+  if (!r.ok) {
+    switchBottom("messages"); switchTab("edit"); renderEditor();
+    const first = [...S.errLines][0];
+    if (first) gotoLine(first);
+    await refresh();
+    return false;
+  }
+  S.asmSource = src; S.asmArgs = args + "|" + $("optSm").checked + "|" + $("optDb").checked;
+  msg(`Assembled ${S.path || "untitled.asm"}: operation completed successfully.`, "ok");
+  S.bps.clear(); S.prevSt = null; S.memPrev = null;
+  await loadListing();
+  renderEditor();
+  switchTab("exec");
+  await refresh();
+  return true;
+}
+function needsAssemble() {
+  const key = $("args").value + "|" + $("optSm").checked + "|" + $("optDb").checked;
+  return S.status === "empty" || S.asmSource !== $("src").value || S.asmArgs !== key;
+}
+async function run(step) {
+  if (needsAssemble() && !(await assemble())) return;
+  if (S.status === "done" || S.status === "error") {
+    if (step) return;
+    await post("/api/reset"); S.conEnd = 0; $("console").textContent = ""; S.prevSt = null;
+  }
+  switchBottom("console");
+  if (step) await post("/api/step");
+  else await post("/api/run?speed=" + $("speed").value);
+  startPolling();
+}
+$("btnAsm").addEventListener("click", assemble);
+$("btnRun").addEventListener("click", () => run(false));
+$("btnStep").addEventListener("click", () => run(true));
+$("btnPause").addEventListener("click", async () => { await post("/api/pause"); startPolling(); });
+$("btnReset").addEventListener("click", async () => {
+  await post("/api/reset");
+  S.conEnd = 0; $("console").textContent = ""; S.prevSt = null; S.memPrev = null;
+  await refresh();
+});
+$("btnClear").addEventListener("click", () => {
+  if (S.btab === "messages") $("messages").textContent = ""; else $("console").textContent = "";
+});
+
+document.addEventListener("keydown", e => {
+  const k = e.key;
+  if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+  const map = {F3: () => assemble(), F5: () => run(false), F7: () => run(true), F9: () => $("btnPause").click(), F12: () => $("btnReset").click()};
+  if (map[k]) { e.preventDefault(); map[k](); }
+});
+
+/* ---------- listing ---------- */
+async function loadListing() {
+  const r = await api("/api/listing");
+  S.rows = r.rows; S.symbols = r.symbols;
+  const labelAt = new Map();
+  for (const [name, addr] of r.symbols) if (!labelAt.has(addr)) labelAt.set(addr, name);
+  S.rowByAddr = new Map();
+  const tb = $("textTable").tBodies[0];
+  const frag = document.createDocumentFragment();
+  r.rows.forEach(([addr, word, basic, line, source, main], i) => {
+    const tr = document.createElement("tr");
+    let lbl = labelAt.get(addr);
+    if (lbl && (!main || !source || source.includes(lbl + ":"))) lbl = null;  // the source line already shows it
+    tr.innerHTML = `<td class="bpcell">●</td><td class="addr">${hex(addr)}</td><td>${hex(word)}</td><td>${esc(basic)}</td>` +
+      `<td class="addr">${main && source ? line : ""}</td><td>${lbl ? `<span class="t-l">${esc(lbl)}:</span> ` : ""}${esc(source)}</td>`;
+    tr.dataset.addr = addr;
+    if (main) tr.dataset.line = line;
+    S.rowByAddr.set(addr, tr);
+    frag.appendChild(tr);
+  });
+  tb.replaceChildren(frag);
+}
+$("textTable").addEventListener("click", async e => {
+  const td = e.target.closest("td"); if (!td) return;
+  const tr = td.parentElement;
+  const addr = +tr.dataset.addr;
+  if (td.classList.contains("bpcell")) {
+    const on = !S.bps.has(addr);
+    on ? S.bps.add(addr) : S.bps.delete(addr);
+    tr.classList.toggle("bp", on);
+    await post(`/api/breakpoint?addr=${addr}&on=${on ? 1 : 0}`);
+  }
+});
+$("textTable").addEventListener("dblclick", e => {
+  const tr = e.target.closest("tr");
+  if (tr && tr.dataset.line) gotoLine(+tr.dataset.line);
+});
+
+/* ---------- state polling ---------- */
+async function refresh() {
+  let st;
+  try { st = await api("/api/state?con=" + S.conEnd); }
+  catch (e) { setStatus("disconnected", "error"); return null; }
+  if (st.conFrom === S.conEnd) appendConsole(st.con);
+  else { $("console").textContent = ""; appendConsole(st.con); }
+  S.conEnd = st.conEnd;
+  S.prevSt = S.st && S.st.r ? S.st : S.prevSt;
+  S.st = st; S.status = st.status;
+  renderState();
+  return st;
+}
+function appendConsole(text) {
+  if (!text) return;
+  const c = $("console");
+  const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 30;
+  c.appendChild(document.createTextNode(text));
+  if (c.textContent.length > 400000) c.textContent = c.textContent.slice(-300000);
+  if (atBottom) c.scrollTop = c.scrollHeight;
+}
+let pollTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  const tick = async () => {
+    const st = await refresh();
+    const busy = st && (st.status === "running" || st.status === "input");
+    pollTimer = busy ? setTimeout(tick, st.status === "input" ? 150 : 120) : null;
+  };
+  pollTimer = setTimeout(tick, 30);
+}
+
+const STATUS_TEXT = {empty: "no program", ready: "ready", running: "running", paused: "paused", input: "waiting for input", done: "finished", error: "error"};
+function setStatus(text, cls) { const s = $("status"); s.textContent = text; s.className = cls; }
+let lastMsg = "";
+function renderState() {
+  const st = S.st;
+  setStatus(STATUS_TEXT[st.status] || st.status, st.status);
+  if (st.message && st.message !== lastMsg) msg(st.message, st.status === "error" ? "err" : "");
+  lastMsg = st.message;
+  const running = st.status === "running" || st.status === "input";
+  $("btnRun").disabled = running;
+  $("btnStep").disabled = running || st.status === "done" || st.status === "error";
+  $("btnPause").disabled = !running;
+  $("btnAsm").disabled = running;
+  $("inputRow").classList.toggle("waiting", st.status === "input");
+  // Focus the input box once, when the program starts waiting, not on every poll
+  // (that would pull focus back from anything else the user clicks).
+  if (st.status === "input" && S.lastStatus !== "input") $("stdin").focus();
+  S.lastStatus = st.status;
+  if (st.steps !== undefined)
+    $("metrics").textContent = `${st.steps.toLocaleString()} instr` + (running && st.mips > 0 ? ` · ${st.mips.toFixed(0)} MIPS` : "");
+  else $("metrics").textContent = "";
+  renderRegs();
+  renderPc(running);
+  if (S.tab === "exec" && (!running || Date.now() - (S.lastMem || 0) > 500)) { S.lastMem = Date.now(); loadMemory(); }
+}
+
+function renderPc(running) {
+  const st = S.st;
+  if (S.pcRow) S.pcRow.classList.remove("pc");
+  S.pcRow = null;
+  if (!st.r) return;
+  const tr = S.rowByAddr.get(st.pc);
+  if (tr) {
+    tr.classList.add("pc");
+    S.pcRow = tr;
+    if (!running && S.tab === "exec") {
+      const sc = $("textScroll");
+      const top = tr.offsetTop, h = sc.clientHeight;
+      if (top < sc.scrollTop + 24 || top > sc.scrollTop + h - 40) sc.scrollTop = top - h / 3;
+    }
+  }
+  if (S.tab === "edit") scheduleRender();
+}
+
+/* ---------- registers ---------- */
+let rtab = "gpr";
+document.querySelectorAll("[data-rtab]").forEach(b => b.addEventListener("click", () => {
+  rtab = b.dataset.rtab;
+  document.querySelectorAll("[data-rtab]").forEach(x => x.classList.toggle("active", x === b));
+  renderRegs();
+}));
+$("regDec").addEventListener("change", renderRegs);
+const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+const f64 = new Float64Array(1), u64 = new Uint32Array(f64.buffer);
+function asFloat(bits) { u32[0] = bits; return f32[0]; }
+function asDouble(lo, hi) { u64[0] = lo; u64[1] = hi; return f64[0]; }
+function fmtNum(x) { return Number.isFinite(x) ? (Math.abs(x) >= 1e7 || (x !== 0 && Math.abs(x) < 1e-4) ? x.toExponential(6) : String(+x.toPrecision(8))) : String(x); }
+function renderRegs() {
+  const st = S.st, prev = S.prevSt;
+  const thead = $("regTable").tHead, tb = $("regTable").tBodies[0];
+  if (!st || !st.r) { thead.innerHTML = ""; tb.innerHTML = `<tr><td class="hint">Assemble a program to see registers.</td></tr>`; return; }
+  const dec = $("regDec").checked;
+  const fmt = v => dec ? String(v | 0) : hex(v);
+  let h = "";
+  const row = (name, num, val, chg) => `<tr class="${chg ? "chg" : ""}"><td>${name}</td><td class="num">${num}</td><td>${val}</td></tr>`;
+  if (rtab === "gpr") {
+    thead.innerHTML = "<tr><th>Name</th><th>#</th><th>Value</th></tr>";
+    for (let i = 0; i < 32; i++) h += row("$" + REGS[i], i, fmt(st.r[i]), prev && prev.r && prev.r[i] !== st.r[i]);
+    h += row("pc", "", hex(st.pc), false);
+    h += row("hi", "", fmt(st.hi), prev && prev.hi !== st.hi);
+    h += row("lo", "", fmt(st.lo), prev && prev.lo !== st.lo);
+  } else if (rtab === "fpr") {
+    thead.innerHTML = "<tr><th>Name</th><th>Float</th><th>Double</th></tr>";
+    for (let i = 0; i < 32; i++) {
+      const d = i % 2 === 0 ? fmtNum(asDouble(st.f[i], st.f[i + 1])) : "";
+      const fv = dec ? fmtNum(asFloat(st.f[i])) : hex(st.f[i]);
+      h += `<tr class="${prev && prev.f && prev.f[i] !== st.f[i] ? "chg" : ""}"><td>$f${i}</td><td title="${fmtNum(asFloat(st.f[i]))}">${fv}</td><td>${d}</td></tr>`;
+    }
+    let cc = "";
+    for (let i = 0; i < 8; i++) cc += (st.fcc >> i) & 1;
+    h += `<tr><td>cond</td><td colspan="2">${cc}</td></tr>`;
+  } else {
+    thead.innerHTML = "<tr><th>Name</th><th>#</th><th>Value</th></tr>";
+    ["vaddr", "status", "cause", "epc"].forEach((n, k) =>
+      h += row("$" + n, [8, 12, 13, 14][k], hex(st.cp0[k]), prev && prev.cp0 && prev.cp0[k] !== st.cp0[k]));
+  }
+  tb.innerHTML = h;
+}
+
+/* ---------- memory ---------- */
+function resolveAddr(text) {
+  text = text.trim();
+  if (text.startsWith("$") && S.st && S.st.r) {
+    const i = REGS.indexOf(text.slice(1));
+    if (i >= 0) return S.st.r[i] >>> 0;
+  }
+  const sym = S.symbols.find(([n]) => n === text);
+  if (sym) return sym[1] >>> 0;
+  const v = Number(text.startsWith("0x") || /^\d+$/.test(text) ? text : "0x" + text);
+  return Number.isFinite(v) ? v >>> 0 : null;
+}
+const MEM_ROWS = 16;
+async function loadMemory() {
+  if (!S.st || !S.st.r) { $("memTable").tBodies[0].innerHTML = ""; return; }
+  let r;
+  try { r = await api(`/api/memory?addr=${S.memAddr}&rows=${MEM_ROWS}`); } catch { return; }
+  const fmtSel = $("memFmt").value;
+  const prev = S.memPrev && S.memPrev.addr === r.addr ? S.memPrev.words : null;
+  S.memPrev = r;
+  $("memTable").tHead.innerHTML = "<tr><th>Address</th>" + [0, 4, 8, 12, 16, 20, 24, 28].map(o => `<th>+${o.toString(16)}</th>`).join("") + "</tr>";
+  const ascii = w => [0, 8, 16, 24].map(s => { const c = (w >>> s) & 255; return c >= 32 && c < 127 ? String.fromCharCode(c) : "·"; }).join("");
+  const f = w => fmtSel === "dec" ? String(w | 0) : fmtSel === "ascii" ? esc(ascii(w)) : fmtSel === "float" ? fmtNum(asFloat(w)) : hex(w);
+  let h = "";
+  for (let row = 0; row < MEM_ROWS; row++) {
+    h += `<tr><td class="addr">${hex(r.addr + row * 32)}</td>`;
+    for (let c = 0; c < 8; c++) {
+      const i = row * 8 + c, w = r.words[i];
+      h += `<td class="${prev && prev[i] !== w ? "chg" : ""}">${f(w)}</td>`;
+    }
+    h += "</tr>";
+  }
+  $("memTable").tBodies[0].innerHTML = h;
+}
+function goMem(text) {
+  const a = resolveAddr(text);
+  if (a === null) { msg("Bad address: " + text, "err"); return; }
+  S.memAddr = a & ~31; $("memAddr").value = hex(S.memAddr); S.memPrev = null; loadMemory();
+}
+$("memAddr").addEventListener("keydown", e => { if (e.key === "Enter") goMem(e.target.value); });
+document.querySelectorAll("[data-mem]").forEach(b => b.addEventListener("click", () => goMem(b.dataset.mem)));
+$("memPrev").addEventListener("click", () => { S.memAddr = (S.memAddr - MEM_ROWS * 32) >>> 0; $("memAddr").value = hex(S.memAddr); S.memPrev = null; loadMemory(); });
+$("memNext").addEventListener("click", () => { S.memAddr = (S.memAddr + MEM_ROWS * 32) >>> 0; $("memAddr").value = hex(S.memAddr); S.memPrev = null; loadMemory(); });
+$("memFmt").addEventListener("change", () => { S.memPrev = null; loadMemory(); });
+
+/* ---------- console input ---------- */
+$("stdin").addEventListener("keydown", async e => {
+  if (e.key !== "Enter") return;
+  const text = e.target.value + "\n";
+  e.target.value = "";
+  await post("/api/input", text);
+  startPolling();
+});
+
+/* ---------- tabs ---------- */
+function switchTab(t) {
+  S.tab = t;
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+  $("tab-edit").classList.toggle("active", t === "edit");
+  $("tab-exec").classList.toggle("active", t === "exec");
+  if (t === "exec") { loadMemory(); if (S.st) renderPc(false); }
+  else scheduleRender();
+}
+function switchBottom(t) {
+  S.btab = t;
+  document.querySelectorAll("[data-btab]").forEach(b => b.classList.toggle("active", b.dataset.btab === t));
+  $("tab-console").classList.toggle("active", t === "console");
+  $("tab-messages").classList.toggle("active", t === "messages");
+}
+document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+document.querySelectorAll("[data-btab]").forEach(b => b.addEventListener("click", () => switchBottom(b.dataset.btab)));
+
+window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---------- start ---------- */
+(async () => {
+  try {
+    S.config = await api("/api/config");
+    await loadFileList();
+    if (S.config.initial) await openFile(S.config.initial);
+    else { updateFileLabel(); renderEditor(); }
+    msg("MIPS GUI ready. Open a file, then Assemble (F3) and Run (F5).");
+    const st = await refresh();
+    if (st && (st.status === "running" || st.status === "input")) startPolling();
+  } catch (e) { msg("Startup failed: " + e.message, "err"); switchBottom("messages"); }
+})();
+</script>
+</body>
+</html>

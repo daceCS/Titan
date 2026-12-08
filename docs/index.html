@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIPS: a fast, MARS-compatible MIPS simulator for macOS</title>
+<meta name="description" content="A MARS-compatible MIPS assembler, simulator and IDE for macOS. About 100 times faster than MARS, no Java needed, and a 1.7 GiB heap.">
+<link rel="icon" href="icon.png">
+<style>
+:root {
+  --bg: #15181e; --panel: #1d2128; --panel2: #232831; --border: #2e343e;
+  --text: #e6e9ef; --muted: #9aa3b2; --accent: #4f9cf7; --accent2: #2f7de1;
+  --green: #4ade80; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre { font-family: var(--mono); }
+code { background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; font-size: .9em; }
+pre { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px;
+  overflow-x: auto; font-size: 14px; line-height: 1.55; margin: 0; }
+pre .c { color: #7c8595; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--text); }
+nav .brand img { width: 32px; height: 32px; }
+nav .links { display: flex; gap: 22px; font-size: 15px; }
+nav .links a { color: var(--muted); }
+nav .links a:hover { color: var(--text); text-decoration: none; }
+
+.hero { text-align: center; padding: 56px 0 40px; }
+.hero img.logo { width: 112px; height: 112px; }
+.hero h1 { font-size: 52px; line-height: 1.1; margin: 18px 0 14px; letter-spacing: -0.02em; }
+.hero p.lead { font-size: 20px; color: var(--muted); max-width: 680px; margin: 0 auto 30px; }
+.buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 10px;
+  font-weight: 600; font-size: 16px; border: 1px solid var(--border); color: var(--text); background: var(--panel2); }
+.btn:hover { text-decoration: none; border-color: #46505e; }
+.btn.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+.btn.primary:hover { background: var(--accent); border-color: var(--accent); }
+.req { color: var(--muted); font-size: 14px; margin-top: 14px; }
+
+.shot { margin: 34px auto 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--border);
+  box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+.shot img { display: block; width: 100%; height: auto; }
+
+section { padding: 64px 0 0; }
+section h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.01em; }
+section p.sub { color: var(--muted); margin: 0 0 28px; max-width: 720px; }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
+.stat .num { font-size: 36px; font-weight: 700; color: var(--green); line-height: 1.1; }
+.stat .lbl { color: var(--muted); font-size: 15px; margin-top: 6px; }
+
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; }
+.card h3 { margin: 0 0 6px; font-size: 17px; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 12px; overflow: hidden; font-size: 15px; }
+th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { background: var(--panel2); font-weight: 600; }
+tr:last-child td { border-bottom: none; }
+td.yes { color: var(--green); }
+td.no { color: #f87171; }
+td:first-child { color: var(--muted); }
+.note { color: var(--muted); font-size: 14px; margin-top: 12px; }
+
+ol.steps { padding-left: 22px; margin: 0; }
+ol.steps li { margin-bottom: 10px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.two h3 { margin: 0 0 10px; font-size: 18px; }
+
+footer { margin-top: 80px; padding: 28px 0 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+
+@media (max-width: 820px) {
+  .hero h1 { font-size: 38px; }
+  .stats, .grid, .two { grid-template-columns: 1fr; }
+  nav .links { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><img src="icon.png" alt=""> MIPS</a>
+    <div class="links">
+      <a href="#speed">Speed</a>
+      <a href="#features">Features</a>
+      <a href="#mars">vs. MARS</a>
+      <a href="#install">Install</a>
+      <a class="repo-link" href="#">Source</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <img class="logo" src="icon.png" alt="MIPS app icon">
+    <h1>A fast MIPS simulator for your Mac</h1>
+    <p class="lead">A MARS-compatible assembler, simulator and IDE. It runs your MARS programs about
+      100&times; faster, with no Java to install.</p>
+    <div class="buttons">
+      <a class="btn primary dl-app" href="#install">&#11015; Download for macOS</a>
+      <a class="btn dl-cli" href="#cli">Command-line tool</a>
+      <a class="btn repo-link" href="#">View source</a>
+    </div>
+    <div class="req">macOS 13.3 or later &middot; Apple Silicon and Intel &middot; under 1&nbsp;MB</div>
+    <div class="shot"><img src="screenshot.png" alt="The MIPS IDE running a Fibonacci program: the editor, registers and program output" width="1440" height="900"></div>
+  </header>
+
+  <section id="speed">
+    <h2>Speed</h2>
+    <p class="sub">MIPS pre-decodes your program and runs it in a tight native interpreter, so programs
+      that take minutes in MARS finish in seconds.</p>
+    <div class="stats">
+      <div class="stat"><div class="num">~400M</div><div class="lbl">MIPS instructions per second on an ordinary program (Apple M5)</div></div>
+      <div class="stat"><div class="num">~100&times;</div><div class="lbl">faster than MARS, which runs a few million instructions per second</div></div>
+      <div class="stat"><div class="num">1.7 GiB</div><div class="lbl">of heap for <code>sbrk</code>, where MARS stops at 4 MiB</div></div>
+    </div>
+    <p class="note">The MIPS figure was measured on a loop of loads, stores, ALU operations and branches
+      (359 million instructions in 0.9 s). The MARS figure is a typical rate, not measured on the same machine.</p>
+  </section>
+
+  <section id="features">
+    <h2>Everything you use in MARS</h2>
+    <p class="sub">The same instruction set, pseudo-instructions, directives and syscalls, so your
+      existing <code>.asm</code> files work unchanged.</p>
+    <div class="grid">
+      <div class="card"><h3>Full MIPS32 instruction set</h3><p>Integer ALU, mult/div, <code>madd</code>/<code>msub</code>, branches, traps, <code>lwl</code>/<code>lwr</code>, <code>ll</code>/<code>sc</code>, CP0, and the single- and double-precision FPU.</p></div>
+      <div class="card"><h3>MARS pseudo-instructions</h3><p><code>li</code>, <code>la</code>, <code>move</code>, <code>blt</code>/<code>bge</code>, <code>mul</code>/<code>rem</code>, <code>rol</code>/<code>ror</code> and the rest, expanded into the same sequences MARS uses.</p></div>
+      <div class="card"><h3>Directives and macros</h3><p><code>.data</code>, <code>.text</code>, <code>.word</code>, <code>.asciiz</code>, <code>.align</code>, <code>.eqv</code>, <code>.include</code>, and <code>.macro</code> with parameters and local labels.</p></div>
+      <div class="card"><h3>Syscalls</h3><p>Console and file I/O, <code>sbrk</code>, exit, time, sleep, <code>java.util.Random</code>-exact random numbers, and floats printed exactly as Java prints them.</p></div>
+      <div class="card"><h3>A debugger in the IDE</h3><p>Breakpoints, single-stepping, adjustable run speed, register and FPU views with change highlighting, and a memory viewer.</p></div>
+      <div class="card"><h3>Exceptions</h3><p>Overflow, address errors, traps and <code>break</code> go to your <code>.ktext</code> handler at <code>0x80000180</code>, or print a MARS-style error.</p></div>
+    </div>
+  </section>
+
+  <section id="mars">
+    <h2>Compared with MARS</h2>
+    <p class="sub">MIPS covers what most courses use. If you rely on one of MARS's visual tools, keep MARS for that.</p>
+    <table>
+      <tr><th></th><th>MARS</th><th>MIPS</th></tr>
+      <tr><td>Speed</td><td>a few million instructions/s</td><td class="yes">~400 million instructions/s</td></tr>
+      <tr><td>Data memory</td><td>4 MiB</td><td class="yes">~1.7 GiB heap</td></tr>
+      <tr><td>Needs Java</td><td>Yes</td><td class="yes">No, a native app</td></tr>
+      <tr><td>Instructions, pseudo-instructions, directives, syscalls</td><td>Yes</td><td class="yes">Yes, same behaviour</td></tr>
+      <tr><td>Editor, breakpoints, stepping, register and memory views</td><td>Yes</td><td class="yes">Yes</td></tr>
+      <tr><td>Command line (<code>java -jar Mars.jar</code> options)</td><td>Yes</td><td class="yes">Yes, same option names</td></tr>
+      <tr><td>Backstepping</td><td>Yes</td><td class="no">No</td></tr>
+      <tr><td>Tools (Bitmap Display, cache simulator, &hellip;)</td><td>Yes</td><td class="no">No</td></tr>
+      <tr><td>Dialog syscalls (50&ndash;59)</td><td>Dialog boxes</td><td>Print to the console</td></tr>
+    </table>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <div class="two">
+      <div>
+        <h3>The app</h3>
+        <ol class="steps">
+          <li><a class="dl-app" href="#">Download <code>MIPS-macOS.zip</code></a> and open it.</li>
+          <li>Move <b>MIPS.app</b> to your Applications folder.</li>
+          <li>The first time, <b>right-click MIPS.app and choose Open</b>, then Open again. The app isn't
+            notarized by Apple, so a normal double-click is blocked once. You can also go to System Settings
+            &rarr; Privacy &amp; Security and click <b>Open Anyway</b>.</li>
+          <li>Your programs live in <code>~/Documents/MIPS</code>, which starts with an example,
+            <code>hello.asm</code>. <b>File &rarr; Show Workspace in Finder</b> opens it.</li>
+        </ol>
+      </div>
+      <div id="cli">
+        <h3>The command-line tool</h3>
+        <p style="margin-top:0;color:var(--muted)">Uses the MARS option names.
+          <a class="dl-cli-file" href="#">Download <code>mips</code></a>, then:</p>
+<pre><span class="c"># make it runnable and clear the download flag</span>
+chmod +x mips &amp;&amp; xattr -d com.apple.quarantine mips
+
+./mips nc program.asm            <span class="c"># run</span>
+./mips nc program.asm pa a b     <span class="c"># program arguments</span>
+./mips nc ic stats program.asm   <span class="c"># instruction count + speed</span>
+./mips gui                       <span class="c"># IDE in your browser</span>
+./mips h                         <span class="c"># all options</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="build">
+    <h2>Build from source</h2>
+    <p class="sub">You need a C++17 compiler and <code>make</code>. The app also needs Swift, which
+      comes with the Xcode Command Line Tools. There are no other dependencies.</p>
+<pre>git clone <span class="clone-url">https://github.com/OWNER/REPO.git</span> &amp;&amp; cd <span class="clone-dir">REPO</span>
+make            <span class="c"># command-line tool: build/mips</span>
+make test       <span class="c"># regression tests</span>
+make app        <span class="c"># build/MIPS.app</span>
+make install    <span class="c"># copy it to /Applications</span></pre>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div>MIPS is a clean reimplementation of MARS's behaviour and contains no MARS code.
+      MARS was written by Pete Sanderson and Kenneth Vollmar.</div>
+    <div><a class="repo-link" href="#">Source on GitHub</a></div>
+  </div>
+</footer>
+
+<script>
+// On GitHub Pages (OWNER.github.io/REPO/), point every link at this repository and its latest release.
+(function () {
+  var m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  if (!m) return;
+  var owner = m[1], repo = location.pathname.split("/").filter(Boolean)[0] || (owner + ".github.io");
+  var base = "https://github.com/" + owner + "/" + repo;
+  var dl = base + "/releases/latest/download/";
+  function set(sel, href) { document.querySelectorAll(sel).forEach(function (a) { a.href = href; }); }
+  set(".repo-link", base);
+  set(".dl-app", dl + "MIPS-macOS.zip");
+  set(".dl-cli-file", dl + "mips");
+  document.querySelectorAll(".clone-url").forEach(function (e) { e.textContent = base + ".git"; });
+  document.querySelectorAll(".clone-dir").forEach(function (e) { e.textContent = repo; });
+})();
+</script>
+</body>
+</html>

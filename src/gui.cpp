@@ -1,0 +1,667 @@
+// Local web IDE: a tiny HTTP server on 127.0.0.1 plus a simulator session that
+// runs on a background thread. The page itself is embedded (src/gui/index.html).
+#include "gui.h"
+
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cerrno>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <thread>
+#include <unordered_map>
+
+#include "assembler.h"
+#include "cpu.h"
+#include "disasm.h"
+#include "gui_html.h"
+#include "syscalls.h"
+
+namespace {
+
+// ---------------------------------------------------------------- helpers
+
+std::string jsonStr(const std::string& s) {
+  std::string o = "\"";
+  for (unsigned char c : s) {
+    switch (c) {
+      case '"': o += "\\\""; break;
+      case '\\': o += "\\\\"; break;
+      case '\n': o += "\\n"; break;
+      case '\r': o += "\\r"; break;
+      case '\t': o += "\\t"; break;
+      default:
+        if (c < 0x20 || c == 0x7f) {
+          char b[8];
+          snprintf(b, sizeof b, "\\u%04x", c);
+          o += b;
+        } else {
+          o.push_back(static_cast<char>(c));
+        }
+    }
+  }
+  return o + "\"";
+}
+
+std::string hex8(uint32_t v) {
+  char b[16];
+  snprintf(b, sizeof b, "0x%08x", v);
+  return b;
+}
+
+std::string urlDecode(const std::string& s) {
+  std::string o;
+  for (size_t i = 0; i < s.size(); i++) {
+    if (s[i] == '+') {
+      o.push_back(' ');
+    } else if (s[i] == '%' && i + 2 < s.size()) {
+      o.push_back(static_cast<char>(strtol(s.substr(i + 1, 2).c_str(), nullptr, 16)));
+      i += 2;
+    } else {
+      o.push_back(s[i]);
+    }
+  }
+  return o;
+}
+
+// Shell-like split: whitespace separated, '...' and "..." group, \ escapes.
+std::vector<std::string> splitArgs(const std::string& s) {
+  std::vector<std::string> out;
+  std::string cur;
+  bool have = false;
+  char quote = 0;
+  for (size_t i = 0; i < s.size(); i++) {
+    char c = s[i];
+    if (quote) {
+      if (c == quote) quote = 0;
+      else if (c == '\\' && quote == '"' && i + 1 < s.size()) cur.push_back(s[++i]);
+      else cur.push_back(c);
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+      have = true;
+    } else if (c == '\\' && i + 1 < s.size()) {
+      cur.push_back(s[++i]);
+      have = true;
+    } else if (isspace(static_cast<unsigned char>(c))) {
+      if (have) out.push_back(cur);
+      cur.clear();
+      have = false;
+    } else {
+      cur.push_back(c);
+      have = true;
+    }
+  }
+  if (have) out.push_back(cur);
+  return out;
+}
+
+// Only relative paths inside the working directory, no "..".
+bool safePath(const std::string& p) {
+  if (p.empty() || p[0] == '/' || p.find("..") != std::string::npos) return false;
+  return true;
+}
+bool isAsm(const std::string& p) {
+  auto ends = [&](const char* e) {
+    size_t n = strlen(e);
+    return p.size() > n && p.compare(p.size() - n, n, e) == 0;
+  };
+  return ends(".asm") || ends(".s");
+}
+
+void listAsm(const std::string& dir, int depth, std::vector<std::string>& out) {
+  if (depth > 4) return;
+  DIR* d = opendir(dir.empty() ? "." : dir.c_str());
+  if (!d) return;
+  std::vector<std::string> names;
+  while (dirent* e = readdir(d)) names.push_back(e->d_name);
+  closedir(d);
+  std::sort(names.begin(), names.end());
+  for (const auto& n : names) {
+    if (n[0] == '.' || n == "build" || n == "node_modules") continue;
+    std::string p = dir.empty() ? n : dir + "/" + n;
+    struct stat st;
+    if (stat(p.c_str(), &st) != 0) continue;
+    if (S_ISDIR(st.st_mode)) listAsm(p, depth + 1, out);
+    else if (S_ISREG(st.st_mode) && isAsm(p)) out.push_back(p);
+  }
+}
+
+// ---------------------------------------------------------------- session
+
+enum Status { ST_EMPTY, ST_READY, ST_RUNNING, ST_PAUSED, ST_INPUT, ST_DONE, ST_ERROR };
+const char* kStatusNames[] = {"empty", "ready", "running", "paused", "input", "done", "error"};
+
+constexpr int64_t kSlice = 4'000'000;          // instructions per run slice
+constexpr size_t kConsoleMax = 4u << 20;       // keep the last 4 MiB of output
+
+class Session {
+ public:
+  Session() {
+    hooks_.out = [this](const std::string& s) { appendConsole(s); };
+    hooks_.getChar = [this]() { return getChar(); };
+    hooks_.inputReady = [this]() {
+      std::lock_guard<std::mutex> io(ioMu_);
+      return !input_.empty();
+    };
+  }
+  ~Session() { stopRunner(); }
+
+  std::string assembleReq(const std::string& path, const std::string& source, const std::string& args,
+                          bool startMain, bool delayed) {
+    stopRunner();
+    auto lk = lockCpu();
+    path_ = path;
+    source_ = source;
+    args_ = args;
+    startMain_ = startMain;
+    delayed_ = delayed;
+    AssemblerOptions o;
+    o.delayedBranching = delayed;
+    std::map<std::string, std::string> src{{path, source}};
+    prog_ = assemble({path}, o, &src);
+    std::ostringstream js;
+    js << "{\"ok\":" << (prog_.errors.empty() ? "true" : "false") << ",\"errors\":[";
+    for (size_t i = 0; i < prog_.errors.size(); i++) js << (i ? "," : "") << jsonStr(prog_.errors[i]);
+    js << "],\"warnings\":[";
+    for (size_t i = 0; i < prog_.warnings.size(); i++) js << (i ? "," : "") << jsonStr(prog_.warnings[i]);
+    js << "]}";
+    if (!prog_.errors.empty()) {
+      cpu_.reset();
+      status_ = ST_EMPTY;
+      message_ = "Assembly failed";
+      return js.str();
+    }
+    pcIndex_.clear();
+    for (size_t i = 0; i < prog_.text.size(); i++) pcIndex_[prog_.text[i].addr] = i;
+    breakpoints_.clear();
+    loadCpu();
+    return js.str();
+  }
+
+  void reset() {
+    stopRunner();
+    auto lk = lockCpu();
+    if (prog_.errors.empty() && !prog_.text.empty()) loadCpu();
+  }
+
+  void run(bool step, int speed) {
+    {
+      auto lk = lockCpu();
+      if (!cpu_ || (status_ != ST_READY && status_ != ST_PAUSED)) return;
+    }
+    if (runner_.joinable()) runner_.join();  // previous run has already stopped
+    {
+      auto lk = lockCpu();
+      status_ = ST_RUNNING;
+      message_.clear();
+    }
+    speed_ = speed;
+    pauseReq_ = false;
+    abortReq_ = false;
+    runner_ = std::thread([this, step] { runLoop(step); });
+  }
+
+  void pause() { pauseReq_ = true; }
+
+  void sendInput(const std::string& text) {
+    {
+      std::lock_guard<std::mutex> io(ioMu_);
+      for (char c : text) input_.push_back(c);
+    }
+    appendConsole(text);  // echo, like MARS's Run I/O pane
+    ioCv_.notify_all();
+  }
+
+  void setBreakpoint(uint32_t addr, bool on) {
+    auto lk = lockCpu();
+    if (on) breakpoints_.insert(addr); else breakpoints_.erase(addr);
+    if (cpu_ && status_ != ST_RUNNING && status_ != ST_INPUT) cpu_->breakpoints = breakpoints_;
+    else pendingBp_ = true;
+  }
+
+  std::string state(size_t conFrom) {
+    auto lk = lockCpu();
+    std::ostringstream js;
+    js << "{\"status\":\"" << kStatusNames[status_] << "\",\"message\":" << jsonStr(message_)
+       << ",\"path\":" << jsonStr(path_);
+    if (cpu_) {
+      CPU& c = *cpu_;
+      js << ",\"pc\":" << c.pc << ",\"steps\":" << c.steps << ",\"hi\":" << c.hi << ",\"lo\":" << c.lo
+         << ",\"fcc\":" << c.fcc << ",\"mips\":" << mips_ << ",\"heap\":" << c.heapPtr;
+      auto it = pcIndex_.find(c.pc);
+      js << ",\"pcLine\":" << (it != pcIndex_.end() ? prog_.text[it->second].loc.line : 0);
+      js << ",\"r\":[";
+      for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.r[i];
+      js << "],\"f\":[";
+      for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.f[i];
+      js << "],\"cp0\":[" << c.cp0[8] << "," << c.cp0[12] << "," << c.cp0[13] << "," << c.cp0[14] << "]";
+    }
+    {
+      std::lock_guard<std::mutex> io(ioMu_);
+      size_t end = conBase_ + console_.size();
+      size_t from = std::max(conFrom, conBase_);
+      if (from > end) from = conBase_;  // client is ahead (after a reset): resend all
+      js << ",\"conEnd\":" << end << ",\"conFrom\":" << from << ",\"con\":" << jsonStr(console_.substr(from - conBase_));
+    }
+    js << "}";
+    return js.str();
+  }
+
+  std::string listing() {
+    auto lk = lockCpu();
+    std::ostringstream js;
+    js << "{\"rows\":[";
+    int lastLine = -1;
+    for (size_t i = 0; i < prog_.text.size(); i++) {
+      const AssembledWord& w = prog_.text[i];
+      bool first = w.loc.line != lastLine || (i > 0 && w.addr != prog_.text[i - 1].addr + 4);
+      lastLine = w.loc.line;
+      std::string src = first ? w.source : "";
+      size_t b = src.find_first_not_of(" \t");
+      src = b == std::string::npos ? "" : src.substr(b);
+      js << (i ? "," : "") << "[" << w.addr << "," << w.word << "," << jsonStr(disassemble(w.word, w.addr)) << ","
+         << w.loc.line << "," << jsonStr(src) << "," << (w.loc.file == 0 ? 1 : 0) << "]";
+    }
+    js << "],\"symbols\":[";
+    std::vector<std::pair<uint32_t, std::string>> syms;
+    for (const auto& kv : prog_.globals) syms.push_back({kv.second, kv.first});
+    if (!prog_.locals.empty())
+      for (const auto& kv : prog_.locals[0])
+        if (!prog_.globals.count(kv.first)) syms.push_back({kv.second, kv.first});
+    std::sort(syms.begin(), syms.end());
+    for (size_t i = 0; i < syms.size(); i++)
+      js << (i ? "," : "") << "[" << jsonStr(syms[i].second) << "," << syms[i].first << "]";
+    js << "]}";
+    return js.str();
+  }
+
+  std::string memory(uint32_t addr, int rows) {
+    auto lk = lockCpu();
+    addr &= ~31u;
+    std::ostringstream js;
+    js << "{\"addr\":" << addr << ",\"words\":[";
+    for (int i = 0; i < rows * 8; i++) {
+      uint32_t a = addr + 4 * static_cast<uint32_t>(i);
+      uint32_t v = cpu_ ? cpu_->mem.r32(a) : 0;
+      js << (i ? "," : "") << v;
+    }
+    js << "]}";
+    return js.str();
+  }
+
+ private:
+  std::unique_lock<std::mutex> lockCpu() {
+    waiters_++;
+    std::unique_lock<std::mutex> lk(cpuMu_);
+    waiters_--;
+    return lk;
+  }
+
+  // Caller holds cpuMu_.
+  void loadCpu() {
+    cpu_.reset(new CPU());
+    CPU& c = *cpu_;
+    c.delayedBranching = delayed_;
+    for (const auto& w : prog_.text) c.mem.w32(w.addr, w.word);
+    for (const auto& ch : prog_.data) c.mem.writeBytes(ch.addr, ch.bytes.data(), ch.bytes.size());
+    c.textEnd = prog_.textEnd;
+    c.ktextEnd = prog_.ktextEnd;
+    c.pc = layout::TEXT_BASE;
+    uint32_t m;
+    if (startMain_ && prog_.lookup("main", m)) c.pc = m;
+    std::vector<std::string> args = splitArgs(args_);
+    if (!args.empty()) c.setProgramArgs(args);
+    c.sys().setHooks(&hooks_);
+    c.breakpoints = breakpoints_;
+    {
+      std::lock_guard<std::mutex> io(ioMu_);
+      conBase_ += console_.size();
+      console_.clear();
+      input_.clear();
+    }
+    status_ = ST_READY;
+    message_.clear();
+    mips_ = 0;
+  }
+
+  void stopRunner() {
+    abortReq_ = true;
+    pauseReq_ = true;
+    ioCv_.notify_all();
+    if (runner_.joinable()) runner_.join();
+    abortReq_ = false;
+  }
+
+  void appendConsole(const std::string& s) {
+    std::lock_guard<std::mutex> io(ioMu_);
+    console_ += s;
+    if (console_.size() > kConsoleMax) {
+      size_t drop = console_.size() - kConsoleMax / 2;
+      console_.erase(0, drop);
+      conBase_ += drop;
+    }
+  }
+
+  // Runs on the runner thread while it holds cpuMu_ (via runLock_).
+  int getChar() {
+    std::unique_lock<std::mutex> io(ioMu_);
+    if (input_.empty()) {
+      status_ = ST_INPUT;
+      std::unique_lock<std::mutex>* rl = runLock_;
+      io.unlock();
+      if (rl) rl->unlock();  // let the UI read state while we wait
+      io.lock();
+      ioCv_.wait(io, [&] { return !input_.empty() || abortReq_.load(); });
+      io.unlock();
+      if (rl) rl->lock();
+      io.lock();
+      if (abortReq_) throw SimException{EXC_FATAL, 0, "terminated by user"};
+      status_ = ST_RUNNING;
+    }
+    char c = input_.front();
+    input_.pop_front();
+    return static_cast<unsigned char>(c);
+  }
+
+  void runLoop(bool step) {
+    bool first = true;
+    auto t0 = std::chrono::steady_clock::now();
+    uint64_t s0 = 0;
+    for (;;) {
+      auto lk = lockCpu();
+      CPU& c = *cpu_;
+      if (first) s0 = c.steps;
+      if (pendingBp_) {
+        c.breakpoints = breakpoints_;
+        pendingBp_ = false;
+      }
+      runLock_ = &lk;
+      int64_t limit = static_cast<int64_t>(c.steps) + ((step || speed_ > 0) ? 1 : kSlice);
+      StopReason r = c.run(limit, first);
+      runLock_ = nullptr;
+      first = false;
+      c.sys().flush();
+      double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      if (secs > 0.05) mips_ = (c.steps - s0) / secs / 1e6;
+      if (r == StopReason::MaxSteps) {
+        if (step || pauseReq_ || abortReq_) {
+          status_ = ST_PAUSED;
+          break;
+        }
+        status_ = ST_RUNNING;
+        int speed = speed_;
+        lk.unlock();
+        if (speed > 0)
+          std::this_thread::sleep_for(std::chrono::microseconds(1000000 / speed));
+        else if (waiters_ > 0)
+          std::this_thread::sleep_for(std::chrono::microseconds(200));
+        continue;
+      }
+      switch (r) {
+        case StopReason::Breakpoint:
+          status_ = ST_PAUSED;
+          message_ = "Stopped at breakpoint " + hex8(c.pc);
+          break;
+        case StopReason::Exit:
+          status_ = ST_DONE;
+          message_ = "Program finished (exit code " + std::to_string(c.exitCode) + ")";
+          appendConsole("\n-- program is finished running --\n");
+          break;
+        case StopReason::DropOff:
+          status_ = ST_DONE;
+          message_ = "Program finished (dropped off bottom)";
+          appendConsole("\n-- program is finished running (dropped off bottom) --\n");
+          break;
+        case StopReason::Error: {
+          status_ = ST_ERROR;
+          std::string where = prog_.describe(c.errorPc);
+          message_ = "Runtime exception at " + hex8(c.errorPc) + (where.empty() ? "" : " (" + where + ")") +
+                     ": " + c.errorMessage;
+          appendConsole("\nError: " + message_ + "\n");
+          break;
+        }
+        default:
+          break;
+      }
+      break;
+    }
+  }
+
+  std::mutex cpuMu_;
+  std::atomic<int> waiters_{0};
+  std::unique_ptr<CPU> cpu_;
+  Program prog_;
+  std::unordered_map<uint32_t, size_t> pcIndex_;
+  std::unordered_set<uint32_t> breakpoints_;
+  bool pendingBp_ = false;
+  std::string path_, source_, args_;
+  bool startMain_ = true, delayed_ = false;
+  std::atomic<int> status_{ST_EMPTY};
+  std::string message_;
+  double mips_ = 0;
+  std::atomic<int> speed_{0};
+
+  std::mutex ioMu_;
+  std::condition_variable ioCv_;
+  std::string console_;
+  size_t conBase_ = 0;
+  std::deque<char> input_;
+
+  std::atomic<bool> pauseReq_{false}, abortReq_{false};
+  std::thread runner_;
+  std::unique_lock<std::mutex>* runLock_ = nullptr;
+  IoHooks hooks_;
+};
+
+// ---------------------------------------------------------------- HTTP
+
+struct Request {
+  std::string method, path, body;
+  std::map<std::string, std::string> query;
+  std::string q(const std::string& k, const std::string& def = "") const {
+    auto it = query.find(k);
+    return it == query.end() ? def : it->second;
+  }
+};
+
+struct Response {
+  int code = 200;
+  std::string type = "application/json";
+  std::string body;
+};
+
+bool readRequest(int fd, Request& req) {
+  std::string data;
+  char buf[65536];
+  size_t headerEnd = std::string::npos;
+  while (headerEnd == std::string::npos) {
+    ssize_t n = recv(fd, buf, sizeof buf, 0);
+    if (n <= 0) return false;
+    data.append(buf, n);
+    headerEnd = data.find("\r\n\r\n");
+    if (data.size() > (1u << 20) && headerEnd == std::string::npos) return false;
+  }
+  std::istringstream hs(data.substr(0, headerEnd));
+  std::string line, target, version;
+  std::getline(hs, line);
+  std::istringstream rl(line);
+  rl >> req.method >> target >> version;
+  size_t contentLength = 0;
+  while (std::getline(hs, line)) {
+    std::string lower = line;
+    for (auto& ch : lower) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+    if (lower.rfind("content-length:", 0) == 0) contentLength = strtoul(line.c_str() + 15, nullptr, 10);
+  }
+  if (contentLength > (64u << 20)) return false;
+  req.body = data.substr(headerEnd + 4);
+  while (req.body.size() < contentLength) {
+    ssize_t n = recv(fd, buf, sizeof buf, 0);
+    if (n <= 0) return false;
+    req.body.append(buf, n);
+  }
+  size_t qm = target.find('?');
+  req.path = target.substr(0, qm);
+  if (qm != std::string::npos) {
+    std::istringstream qs(target.substr(qm + 1));
+    std::string kv;
+    while (std::getline(qs, kv, '&')) {
+      size_t eq = kv.find('=');
+      if (eq == std::string::npos) req.query[urlDecode(kv)] = "";
+      else req.query[urlDecode(kv.substr(0, eq))] = urlDecode(kv.substr(eq + 1));
+    }
+  }
+  return true;
+}
+
+void sendResponse(int fd, const Response& r) {
+  std::ostringstream h;
+  h << "HTTP/1.1 " << r.code << (r.code == 200 ? " OK" : " Error") << "\r\n"
+    << "Content-Type: " << r.type << "\r\n"
+    << "Content-Length: " << r.body.size() << "\r\n"
+    << "Cache-Control: no-store\r\nConnection: close\r\n\r\n";
+  std::string out = h.str() + r.body;
+  size_t off = 0;
+  while (off < out.size()) {
+    ssize_t n = send(fd, out.data() + off, out.size() - off, 0);
+    if (n <= 0) break;
+    off += static_cast<size_t>(n);
+  }
+}
+
+Response err(int code, const std::string& msg) {
+  return Response{code, "application/json", "{\"error\":" + jsonStr(msg) + "}"};
+}
+
+Response handle(Session& s, const Request& req, const std::string& initialFile) {
+  const std::string& p = req.path;
+  if (p == "/" || p == "/index.html")
+    return Response{200, "text/html; charset=utf-8",
+                    std::string(reinterpret_cast<const char*>(index_html), index_html_len)};
+  if (p == "/api/config") {
+    std::ostringstream js;
+    js << "{\"initial\":" << jsonStr(initialFile) << "}";
+    return Response{200, "application/json", js.str()};
+  }
+  if (p == "/api/files") {
+    std::vector<std::string> files;
+    listAsm("", 0, files);
+    std::string js = "[";
+    for (size_t i = 0; i < files.size(); i++) js += (i ? "," : "") + jsonStr(files[i]);
+    return Response{200, "application/json", js + "]"};
+  }
+  if (p == "/api/file") {
+    std::string path = req.q("path");
+    if (!safePath(path) || !isAsm(path)) return err(400, "invalid path");
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return err(404, "cannot open " + path);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return Response{200, "text/plain; charset=utf-8", ss.str()};
+  }
+  if (p == "/api/save" && req.method == "POST") {
+    std::string path = req.q("path");
+    if (!safePath(path) || !isAsm(path)) return err(400, "only .asm/.s files inside this folder can be saved");
+    std::ofstream out(path, std::ios::binary);
+    if (!out) return err(500, "cannot write " + path);
+    out << req.body;
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/assemble" && req.method == "POST") {
+    std::string path = req.q("path", "untitled.asm");
+    if (!safePath(path)) return err(400, "invalid path");
+    return Response{200, "application/json",
+                    s.assembleReq(path, req.body, req.q("args"), req.q("sm", "1") == "1", req.q("db") == "1")};
+  }
+  if (p == "/api/run" && req.method == "POST") {
+    s.run(false, atoi(req.q("speed", "0").c_str()));
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/step" && req.method == "POST") {
+    s.run(true, 0);
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/pause" && req.method == "POST") {
+    s.pause();
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/reset" && req.method == "POST") {
+    s.reset();
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/input" && req.method == "POST") {
+    s.sendInput(req.body);
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/breakpoint" && req.method == "POST") {
+    s.setBreakpoint(static_cast<uint32_t>(strtoul(req.q("addr").c_str(), nullptr, 0)), req.q("on") == "1");
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/state") return Response{200, "application/json", s.state(strtoull(req.q("con", "0").c_str(), nullptr, 10))};
+  if (p == "/api/listing") return Response{200, "application/json", s.listing()};
+  if (p == "/api/memory") {
+    uint32_t addr = static_cast<uint32_t>(strtoul(req.q("addr", "0x10010000").c_str(), nullptr, 0));
+    int rows = std::max(1, std::min(256, atoi(req.q("rows", "16").c_str())));
+    return Response{200, "application/json", s.memory(addr, rows)};
+  }
+  return err(404, "not found");
+}
+
+}  // namespace
+
+int runGui(int port, const std::string& initialFile, bool openBrowser) {
+  signal(SIGPIPE, SIG_IGN);
+  int srv = socket(AF_INET, SOCK_STREAM, 0);
+  if (srv < 0) {
+    perror("socket");
+    return 1;
+  }
+  int one = 1;
+  setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  // local only
+  // port <= 0: no port was asked for, so take the first free one from 8765 up.
+  bool autoPort = port <= 0;
+  int first = autoPort ? 8765 : port, last = autoPort ? 8765 + 20 : port;
+  for (port = first;; port++) {
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    if (bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) break;
+    if (errno != EADDRINUSE || port >= last) {
+      fprintf(stderr, "cannot listen on 127.0.0.1:%d (%s)\n", port, strerror(errno));
+      return 1;
+    }
+  }
+  listen(srv, 32);
+  std::string url = "http://127.0.0.1:" + std::to_string(port) + "/";
+  printf("MIPS GUI running at %s  (Ctrl+C to quit)\n", url.c_str());
+  fflush(stdout);
+  if (openBrowser) {
+#ifdef __APPLE__
+    std::string cmd = "open '" + url + "' >/dev/null 2>&1 &";
+#else
+    std::string cmd = "xdg-open '" + url + "' >/dev/null 2>&1 &";
+#endif
+    if (system(cmd.c_str()) != 0) fprintf(stderr, "could not open a browser; visit %s\n", url.c_str());
+  }
+  Session session;
+  for (;;) {
+    int fd = accept(srv, nullptr, nullptr);
+    if (fd < 0) continue;
+    Request req;
+    if (readRequest(fd, req)) sendResponse(fd, handle(session, req, initialFile));
+    close(fd);
+  }
+}
