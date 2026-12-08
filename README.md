@@ -1,11 +1,14 @@
 # MIPS
 
 A MARS-compatible MIPS assembler and runtime simulator written in C++, with a
-MARS-style IDE. It is a standalone macOS app and also a command-line tool.
+MARS-style IDE. It is a standalone macOS app, a Windows program, and a
+command-line tool.
 
 **Website:** https://dacecs.github.io/PowerMIPS/ ·
 **Download:** [MIPS-macOS.zip](https://github.com/daceCS/PowerMIPS/releases/latest/download/MIPS-macOS.zip)
-(macOS 13.3+, Apple Silicon and Intel)
+(macOS 13.3+, Apple Silicon and Intel) ·
+[mips-windows.zip](https://github.com/daceCS/PowerMIPS/releases/latest/download/mips-windows.zip)
+(Windows 10 and 11, 64-bit)
 
 ![The MIPS IDE](docs/screenshot.png)
 
@@ -25,6 +28,25 @@ file in that folder, including files in subfolders.
 The app has nothing to install and needs no network. The simulator runs inside the
 bundle and serves the IDE only to the app's own window on 127.0.0.1. It stops when you
 quit the app.
+
+## Windows
+
+Unzip `mips-windows.zip` and double-click `mips.exe`. The IDE opens in your web
+browser, with `Documents\MIPS` as the workspace (it starts with `hello.asm`). Keep
+the console window open while you work; close it to quit. Windows warns once
+that the program is unsigned: click **More info**, then **Run anyway**.
+`mips.exe` is also the command-line tool (`mips nc program.asm`, `mips h`).
+
+To build it yourself, use an [MSYS2](https://www.msys2.org/) UCRT64 shell:
+
+```bash
+pacman -S make vim mingw-w64-ucrt-x86_64-gcc
+make && make test        # build/mips.exe
+```
+
+GitHub Actions builds and tests it on every push
+([.github/workflows/build.yml](.github/workflows/build.yml)) and attaches
+`mips-windows.zip` to each release.
 
 ## Build the command-line tool
 

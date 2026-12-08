@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MIPS: a fast, MARS-compatible MIPS simulator for macOS</title>
-<meta name="description" content="A MARS-compatible MIPS assembler, simulator and IDE for macOS. About 100 times faster than MARS, no Java needed, and a 1.7 GiB heap.">
+<title>MIPS: a fast, MARS-compatible MIPS simulator for Mac and Windows</title>
+<meta name="description" content="A MARS-compatible MIPS assembler, simulator and IDE for macOS and Windows. About 100 times faster than MARS, no Java needed, and a 1.7 GiB heap.">
 <link rel="icon" href="icon.png">
 <style>
 :root {
@@ -103,15 +103,15 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 
   <header class="hero">
     <img class="logo" src="icon.png" alt="MIPS app icon">
-    <h1>A fast MIPS simulator for your Mac</h1>
+    <h1>A fast MIPS simulator for Mac and Windows</h1>
     <p class="lead">A MARS-compatible assembler, simulator and IDE. It runs your MARS programs about
       100&times; faster, with no Java to install.</p>
     <div class="buttons">
       <a class="btn primary dl-app" href="#install">&#11015; Download for macOS</a>
-      <a class="btn dl-cli" href="#cli">Command-line tool</a>
+      <a class="btn primary dl-win" href="#install">&#11015; Download for Windows</a>
       <a class="btn repo-link" href="#">View source</a>
     </div>
-    <div class="req">macOS 13.3 or later &middot; Apple Silicon and Intel &middot; under 1&nbsp;MB</div>
+    <div class="req">macOS 13.3+ (Apple Silicon and Intel) &middot; Windows 10 and 11 (64-bit) &middot; under 1&nbsp;MB</div>
     <div class="shot"><img src="screenshot.png" alt="The MIPS IDE running a Fibonacci program: the editor, registers and program output" width="1440" height="900"></div>
   </header>
 
@@ -149,7 +149,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <tr><th></th><th>MARS</th><th>MIPS</th></tr>
       <tr><td>Speed</td><td>a few million instructions/s</td><td class="yes">~400 million instructions/s</td></tr>
       <tr><td>Data memory</td><td>4 MiB</td><td class="yes">~1.7 GiB heap</td></tr>
-      <tr><td>Needs Java</td><td>Yes</td><td class="yes">No, a native app</td></tr>
+      <tr><td>Needs Java</td><td>Yes</td><td class="yes">No, native on macOS and Windows</td></tr>
       <tr><td>Instructions, pseudo-instructions, directives, syscalls</td><td>Yes</td><td class="yes">Yes, same behaviour</td></tr>
       <tr><td>Editor, breakpoints, stepping, register and memory views</td><td>Yes</td><td class="yes">Yes</td></tr>
       <tr><td>Command line (<code>java -jar Mars.jar</code> options)</td><td>Yes</td><td class="yes">Yes, same option names</td></tr>
@@ -163,7 +163,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     <h2>Install</h2>
     <div class="two">
       <div>
-        <h3>The app</h3>
+        <h3>macOS</h3>
         <ol class="steps">
           <li><a class="dl-app" href="#">Download <code>MIPS-macOS.zip</code></a> and open it.</li>
           <li>Move <b>MIPS.app</b> to your Applications folder.</li>
@@ -174,6 +174,20 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
             <code>hello.asm</code>. <b>File &rarr; Show Workspace in Finder</b> opens it.</li>
         </ol>
       </div>
+      <div id="windows">
+        <h3>Windows</h3>
+        <ol class="steps">
+          <li><a class="dl-win" href="#">Download <code>mips-windows.zip</code></a>, right-click it and choose
+            <b>Extract All</b>.</li>
+          <li>Double-click <b>mips.exe</b>. If Windows says it protected your PC, click <b>More info</b>, then
+            <b>Run anyway</b>. The app isn't signed, so Windows warns once.</li>
+          <li>The IDE opens in your web browser. Keep the small MIPS console window open while you work, and close
+            it to quit.</li>
+          <li>Your programs live in <code>Documents\MIPS</code>, which starts with <code>hello.asm</code>.</li>
+        </ol>
+      </div>
+    </div>
+    <div class="two" style="margin-top:32px">
       <div id="cli">
         <h3>The command-line tool</h3>
         <p style="margin-top:0;color:var(--muted)">Uses the MARS option names.
@@ -186,14 +200,18 @@ chmod +x mips &amp;&amp; xattr -d com.apple.quarantine mips
 ./mips nc ic stats program.asm   <span class="c"># instruction count + speed</span>
 ./mips gui                       <span class="c"># IDE in your browser</span>
 ./mips h                         <span class="c"># all options</span></pre>
+        <p class="note">On Windows, <code>mips.exe</code> from the zip is the same tool:
+          <code>mips nc program.asm</code> in PowerShell or Command Prompt.</p>
       </div>
     </div>
   </section>
 
   <section id="build">
     <h2>Build from source</h2>
-    <p class="sub">You need a C++17 compiler and <code>make</code>. The app also needs Swift, which
-      comes with the Xcode Command Line Tools. There are no other dependencies.</p>
+    <p class="sub">You need a C++17 compiler and <code>make</code>. The Mac app also needs Swift, which
+      comes with the Xcode Command Line Tools. On Windows, build in an
+      <a href="https://www.msys2.org/">MSYS2</a> UCRT64 shell with <code>gcc</code>, <code>make</code> and
+      <code>vim</code> (for <code>xxd</code>) installed. There are no other dependencies.</p>
 <pre>git clone <span class="clone-url">https://github.com/OWNER/REPO.git</span> &amp;&amp; cd <span class="clone-dir">REPO</span>
 make            <span class="c"># command-line tool: build/mips</span>
 make test       <span class="c"># regression tests</span>
@@ -222,6 +240,7 @@ make install    <span class="c"># copy it to /Applications</span></pre>
   set(".repo-link", base);
   set(".dl-app", dl + "MIPS-macOS.zip");
   set(".dl-cli-file", dl + "mips");
+  set(".dl-win", dl + "mips-windows.zip");
   document.querySelectorAll(".clone-url").forEach(function (e) { e.textContent = base + ".git"; });
   document.querySelectorAll(".clone-dir").forEach(function (e) { e.textContent = repo; });
 })();
