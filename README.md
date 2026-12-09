@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/titan.png" alt="Titan, the moon of Saturn" width="320"></p>
 
-Titan is a MARS-compatible MIPS assembler and runtime simulator written in C++, with a
+Titan is the fastest MARS-compatible MIPS assembler and runtime simulator, written in C++, with a
 MARS-style IDE. It is a standalone macOS app, a Windows program, and a
 command-line tool. It is named after Titan, the largest moon of Saturn.
 
