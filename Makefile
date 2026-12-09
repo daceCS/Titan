@@ -8,7 +8,7 @@ ifeq ($(OS),Windows_NT)
   LDFLAGS += -static -lws2_32
 endif
 
-SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp src/mcp.cpp src/agent.cpp src/target.cpp src/target_mips.cpp src/lineasm.cpp src/rv32asm.cpp src/uc_target.cpp
+SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp src/pipeline.cpp src/mcp.cpp src/agent.cpp src/target.cpp src/target_mips.cpp src/lineasm.cpp src/rv32asm.cpp src/uc_target.cpp
 
 # ARM, x86 and RISC-V targets need Unicorn, Keystone and Capstone (brew install unicorn keystone capstone).
 # Found automatically; without them Titan builds with the MIPS target only. Make with NO_UNICORN=1 to skip them.
@@ -94,13 +94,17 @@ build/trace_test: tests/trace_test.cpp $(filter-out build/main.o build/gui.o bui
 	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
 
 # The Target interface and the non-MIPS targets.
+build/pipe_test: tests/pipe_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
+	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/pipe_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
+
 build/target_test: tests/target_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
 	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/target_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
 
-test: build/titan build/trace_test $(if $(UCFLAGS),build/target_test)
+test: build/titan build/trace_test build/pipe_test $(if $(UCFLAGS),build/target_test)
 	./tests/run_tests.sh
 	./tests/fuse/check.sh
 	./tests/trace_check.sh
+	./build/pipe_test
 	$(if $(UCFLAGS),./build/target_test)
 
 clean:

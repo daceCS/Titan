@@ -248,6 +248,7 @@ void Tracer::resetTools() {
   dcache.reset();
   bhtSim.reset();
   mem.reset();
+  pipeline.reset();
 }
 
 Tracer::Undo& Tracer::push() {
@@ -306,7 +307,7 @@ StopReason Tracer::run(CPU& c, int64_t maxSteps, bool skipBp) {
     const uint32_t pc0 = c.pc;
     const uint64_t s0 = c.steps;
     const uint32_t ea = c.r[d.s] + d.imm;
-    const uint32_t word = stats ? c.mem.r32(pc0) : 0;
+    const uint32_t word = stats || pipe ? c.mem.r32(pc0) : 0;
     if (backstep) save(c, d, push());
     StopReason r = c.run(static_cast<int64_t>(s0 + 1), skipBp && first);
     first = false;
@@ -319,6 +320,7 @@ StopReason Tracer::run(CPU& c, int64_t maxSteps, bool skipBp) {
       return r;
     }
     if (stats) istats.add(d.op, word);
+    if (pipe) pipeline.add(pc0, word, c.delayedBranching, [&c](uint32_t a) { return c.mem.r32(a); });
     if (r != StopReason::Error) {
       if (cache || memmap) {
         uint32_t w[2];
@@ -344,6 +346,7 @@ bool Tracer::stepBack(CPU& c) {
   head_ = (head_ + kMaxHistory - 1) % kMaxHistory;
   count_--;
   Undo& u = ring_[head_];
+  if (pipe) pipeline.undo();
   if (!u.buf.empty()) c.mem.writeBytes(u.bufAddr, u.buf.data(), u.buf.size());
   if (u.memLen) c.mem.writeBytes(u.memAddr, u.mem, u.memLen);
   memcpy(c.r, u.r, sizeof u.r);

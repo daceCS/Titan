@@ -136,6 +136,15 @@ The command line has no GUI; `titan gui` (below) provides the IDE, backstepping 
   Visualization, BHT Simulator, Floating Point Representation and Digital Lab Sim. Each opens
   as a movable window and follows the program while it runs. `examples/` has a demo for
   several of them (`bitmap.asm`, `echo.asm`, `cache.asm`, `keypad.asm`).
+- **Pipeline Simulator** (Tools menu, a Titan addition): the textbook five-stage pipeline
+  (IF, ID, EX, MEM, WB) as a cycle-by-cycle diagram of the instructions the program really
+  runs. It shows stalls (and which are load-use stalls), the operands forwarded from EX/MEM or
+  MEM/WB, and the instructions fetched after a taken branch and flushed, with totals for
+  cycles, CPI, stalls and flushes. Forwarding can be switched off, branches can be decided in
+  ID (one bubble) or EX (two), and Settings ▸ Delayed branching gives branches a delay slot.
+  Click a cycle to see what is in each stage. It is a teaching model: every stage takes one
+  cycle and branches are predicted not taken. Backstepping takes instructions back off the
+  diagram. `examples/pipeline.asm` has a load-use stall and a taken branch in every loop.
 - **Camera** (Tools menu, a Titan addition): streams webcam frames (or a still image) into
   memory so programs can do image recognition. Frames are square (16 x 16 up to 512 x 512),
   one 0x00RRGGBB word per pixel, row by row. Reading `0xffff0030` copies the newest frame to

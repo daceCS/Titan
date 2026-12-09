@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "cpu.h"
+#include "pipeline.h"
 
 // Instruction Statistics and Instruction Counter.
 struct InstrStats {
@@ -95,10 +96,10 @@ struct MemMap {
 class Tracer {
  public:
   // What is switched on. Tracing happens when any of these is.
-  bool backstep = true, stats = false, cache = false, memmap = false, bht = false;
-  bool active() const { return backstep || stats || cache || memmap || bht; }
+  bool backstep = true, stats = false, cache = false, memmap = false, bht = false, pipe = false;
+  bool active() const { return backstep || stats || cache || memmap || bht || pipe; }
   // Only backstep history is wanted (no tool needs to see every instruction).
-  bool onlyBackstep() const { return backstep && !stats && !cache && !memmap && !bht; }
+  bool onlyBackstep() const { return backstep && !stats && !cache && !memmap && !bht && !pipe; }
 
   // Like CPU::run, one instruction at a time, recording history and tool data.
   StopReason run(CPU& c, int64_t maxSteps, bool skipBreakpointAtStart);
@@ -112,6 +113,7 @@ class Tracer {
   CacheSim dcache;
   BhtSim bhtSim;
   MemMap mem;
+  PipelineSim pipeline;
 
   static constexpr size_t kMaxHistory = 2000;  // as in MARS
 
