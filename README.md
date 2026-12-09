@@ -131,8 +131,44 @@ The command line has no GUI; `mips gui` (below) provides the IDE, backstepping a
   as a movable window and follows the program while it runs. `examples/` has a demo for
   several of them (`bitmap.asm`, `echo.asm`, `cache.asm`, `keypad.asm`).
 
-The page is embedded in the binary, so there is nothing else to install. Only files inside
-the folder you start it from can be opened or saved.
+The page is embedded in the binary, so there is nothing else to install. **File ▸ Open
+Folder…** (or Open File…) switches to another folder; files are read and saved only inside
+the open folder. The server answers only its own page: requests from other websites are refused.
+
+## Coding agents (Claude Code, Codex, MCP)
+
+`mips mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout,
+so coding agents can write, assemble, run and debug MIPS programs with the simulator. Register it
+once (in the app: **File ▸ Connect Claude Code or Codex…** or **Help** in the Mac menu bar shows
+these commands with the right path and Copy buttons):
+
+```bash
+# Claude Code
+claude mcp add --scope user mips -- /Applications/MIPS.app/Contents/MacOS/mips-engine mcp
+# Codex
+codex mcp add mips -- /Applications/MIPS.app/Contents/MacOS/mips-engine mcp
+```
+
+or in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.mips]
+command = "/Applications/MIPS.app/Contents/MacOS/mips-engine"
+args = ["mcp"]
+```
+
+With the command-line build use the path of `build/mips` (on Windows, `mips.exe`) instead.
+
+**If the IDE is open** (the app or `mips gui`), the agent works in that window: you see the files
+it writes, its breakpoints, the line it stopped on and the registers it changed, and the status bar
+says what it did last. The IDE records its port in `~/.mips/gui.json` for this. **Otherwise** the
+server runs a simulator of its own in the agent's working folder.
+
+Tools: `get_workspace`, `read_file`, `write_file`, `open_folder`, `assemble`, `run` (with input and
+a time limit, so an endless loop is paused instead of hanging the agent), `step` (reports the
+registers that changed), `send_input`, `pause`, `reset`, `backstep`, `get_state` (registers and
+console output), `read_memory` (at an address, label or register) and `set_breakpoints` (by source
+line).
 
 ## Layout
 

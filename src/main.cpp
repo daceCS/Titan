@@ -26,6 +26,7 @@
 #include "assembler.h"
 #include "cpu.h"
 #include "gui.h"
+#include "mcp.h"
 #include "syscalls.h"
 #ifdef _WIN32
 #include "hello_asm.h"  // examples/hello.asm, embedded at build time
@@ -39,6 +40,8 @@ R"(MIPS - a MARS-compatible MIPS assembler and runtime simulator in C++
 
 Usage: mips [options] program.asm [more.asm ...] [pa arg1 arg2 ...]
        mips gui [port] [file.asm] [--no-open]   (MARS-style IDE in the browser)
+       mips mcp                                 (MCP server for Claude Code, Codex and
+                                                 other agents; uses the open IDE if any)
        (on Windows, starting mips.exe with no arguments opens the IDE)
 
 Options (MARS spelling; a leading '-' is also accepted):
@@ -196,6 +199,8 @@ int main(int argc, char** argv) {
   int64_t maxSteps = -1;
   AssemblerOptions aopts;
   bool delayed = false, smc = false, nofuse = false;
+
+  if (argc >= 2 && lower(argv[1]) == "mcp") return runMcp();
 
   if (argc >= 2 && lower(argv[1]) == "gui") {
     int port = 0;  // auto: first free port from 8765

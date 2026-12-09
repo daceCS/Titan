@@ -8,7 +8,7 @@ ifeq ($(OS),Windows_NT)
   LDFLAGS += -static -lws2_32
 endif
 
-SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp
+SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp src/mcp.cpp
 OBJS := $(SRCS:src/%.cpp=build/%.o)
 APP  := build/MIPS.app
 
@@ -74,8 +74,8 @@ build:
 	mkdir -p build
 
 # Backstepping and tool tracer vs. plain execution.
-build/trace_test: tests/trace_test.cpp $(filter-out build/main.o build/gui.o,$(OBJS))
-	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/trace_test.cpp $(filter-out build/main.o build/gui.o,$(OBJS)) $(LDFLAGS)
+build/trace_test: tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS)
 
 test: build/mips build/trace_test
 	./tests/run_tests.sh

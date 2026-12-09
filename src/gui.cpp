@@ -4,6 +4,9 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -401,6 +404,11 @@ class Session {
       for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.f[i];
       js << "],\"cp0\":[" << c.cp0[8] << "," << c.cp0[12] << "," << c.cp0[13] << "," << c.cp0[14] << "]";
       js << ",\"history\":" << tracer_.history();
+      std::vector<uint32_t> bps(breakpoints_.begin(), breakpoints_.end());
+      std::sort(bps.begin(), bps.end());
+      js << ",\"bps\":[";
+      for (size_t i = 0; i < bps.size(); i++) js << (i ? "," : "") << bps[i];
+      js << "]";
     }
     {
       std::lock_guard<std::mutex> io(ioMu_);
@@ -639,7 +647,7 @@ class Session {
 // ---------------------------------------------------------------- HTTP
 
 struct Request {
-  std::string method, path, body, host, origin;
+  std::string method, path, body, host, origin, client;
   std::map<std::string, std::string> query;
   std::string q(const std::string& k, const std::string& def = "") const {
     auto it = query.find(k);
@@ -652,6 +660,20 @@ struct Response {
   std::string type = "application/json";
   std::string body;
 };
+
+void parseTarget(const std::string& target, Request& req) {
+  size_t qm = target.find('?');
+  req.path = target.substr(0, qm);
+  if (qm != std::string::npos) {
+    std::istringstream qs(target.substr(qm + 1));
+    std::string kv;
+    while (std::getline(qs, kv, '&')) {
+      size_t eq = kv.find('=');
+      if (eq == std::string::npos) req.query[urlDecode(kv)] = "";
+      else req.query[urlDecode(kv.substr(0, eq))] = urlDecode(kv.substr(eq + 1));
+    }
+  }
+}
 
 bool readRequest(sock_t fd, Request& req) {
   std::string data;
@@ -682,6 +704,7 @@ bool readRequest(sock_t fd, Request& req) {
     };
     if (lower.rfind("host:", 0) == 0) req.host = value(5);
     if (lower.rfind("origin:", 0) == 0) req.origin = value(7);
+    if (lower.rfind("x-mips-client:", 0) == 0) req.client = value(14);
   }
   if (contentLength > (64u << 20)) return false;
   req.body = data.substr(headerEnd + 4);
@@ -690,17 +713,7 @@ bool readRequest(sock_t fd, Request& req) {
     if (n <= 0) return false;
     req.body.append(buf, n);
   }
-  size_t qm = target.find('?');
-  req.path = target.substr(0, qm);
-  if (qm != std::string::npos) {
-    std::istringstream qs(target.substr(qm + 1));
-    std::string kv;
-    while (std::getline(qs, kv, '&')) {
-      size_t eq = kv.find('=');
-      if (eq == std::string::npos) req.query[urlDecode(kv)] = "";
-      else req.query[urlDecode(kv.substr(0, eq))] = urlDecode(kv.substr(eq + 1));
-    }
-  }
+  parseTarget(target, req);
   return true;
 }
 
@@ -744,6 +757,25 @@ std::filesystem::path pathFromUtf8(const std::string& s) {
   return std::filesystem::path(std::u8string(s.begin(), s.end()));
 #else
   return std::filesystem::u8path(s);
+#endif
+}
+
+// This program's own path, for the "Connect Claude Code or Codex" commands.
+std::string exePath() {
+  std::error_code ec;
+#if defined(_WIN32)
+  wchar_t buf[32768];
+  DWORD n = GetModuleFileNameW(nullptr, buf, 32768);
+  if (n == 0 || n >= 32768) return "";
+  return pathUtf8(std::filesystem::path(std::wstring(buf, n)));
+#elif defined(__APPLE__)
+  char buf[4096];
+  uint32_t size = sizeof buf;
+  if (_NSGetExecutablePath(buf, &size) != 0) return "";
+  return pathUtf8(std::filesystem::weakly_canonical(buf, ec));
+#else
+  auto p = std::filesystem::read_symlink("/proc/self/exe", ec);
+  return ec ? "" : pathUtf8(p);
 #endif
 }
 
@@ -791,9 +823,37 @@ Response browse(const std::string& dirArg) {
   return Response{200, "application/json", js.str()};
 }
 
+// What the last MCP client (Claude Code, Codex, ...) did, so the open page can
+// follow along: it opens the file the agent saved or assembled, and so on.
+struct AgentActivity {
+  uint64_t rev = 0;
+  std::string event, file;
+} agent;
+
+void noteAgent(const Request& req) {
+  static const char* kEvents[] = {"/api/save", "/api/assemble", "/api/openfolder", "/api/run", "/api/step",
+                                  "/api/reset", "/api/backstep", "/api/breakpoint", "/api/input", "/api/pause"};
+  if (req.client != "mcp" || req.method != "POST") return;
+  for (const char* e : kEvents)
+    if (req.path == e) {
+      agent.rev++;
+      agent.event = req.path.substr(5);
+      agent.file = req.q("path");
+      return;
+    }
+}
+
+Response handleApi(Session& s, const Request& req, const std::string& initialFile);
+
 Response handle(Session& s, const Request& req, const std::string& initialFile) {
+  if (req.path.rfind("/api/", 0) == 0 && !trustedRequest(req)) return err(403, "forbidden");
+  Response r = handleApi(s, req, initialFile);
+  if (r.code == 200) noteAgent(req);
+  return r;
+}
+
+Response handleApi(Session& s, const Request& req, const std::string& initialFile) {
   const std::string& p = req.path;
-  if (p.rfind("/api/", 0) == 0 && !trustedRequest(req)) return err(403, "forbidden");
   if (p == "/" || p == "/index.html")
     return Response{200, "text/html; charset=utf-8",
                     std::string(reinterpret_cast<const char*>(index_html), index_html_len)};
@@ -806,7 +866,7 @@ Response handle(Session& s, const Request& req, const std::string& initialFile) 
     std::error_code fe;
     std::string initial = !initialFile.empty() && std::filesystem::is_regular_file(initialFile, fe) ? initialFile : "";
     js << "{\"initial\":" << jsonStr(initial) << ",\"folder\":" << jsonStr(ec ? "" : pathUtf8(cwd.filename()))
-       << ",\"cwd\":" << jsonStr(ec ? "" : pathUtf8(cwd)) << "}";
+       << ",\"cwd\":" << jsonStr(ec ? "" : pathUtf8(cwd)) << ",\"exe\":" << jsonStr(exePath()) << "}";
     return Response{200, "application/json", js.str()};
   }
   if (p == "/api/browse") return browse(req.q("dir"));
@@ -839,6 +899,11 @@ Response handle(Session& s, const Request& req, const std::string& initialFile) 
   if (p == "/api/save" && req.method == "POST") {
     std::string path = req.q("path");
     if (!safePath(path) || !isAsm(path)) return err(400, "only .asm/.s files inside this folder can be saved");
+    {
+      std::error_code ec;
+      auto parent = pathFromUtf8(path).parent_path();
+      if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    }
     std::ofstream out(path, std::ios::binary);
     if (!out) return err(500, "cannot write " + path);
     out << req.body;
@@ -906,7 +971,16 @@ Response handle(Session& s, const Request& req, const std::string& initialFile) 
     return Response{200, "application/octet-stream",
                     s.memoryBytes(static_cast<uint32_t>(strtoul(req.q("addr", "0x10010000").c_str(), nullptr, 0)), words)};
   }
-  if (p == "/api/state") return Response{200, "application/json", s.state(strtoull(req.q("con", "0").c_str(), nullptr, 10))};
+  if (p == "/api/state") {
+    std::string js = s.state(strtoull(req.q("con", "0").c_str(), nullptr, 10));
+    std::error_code ec;
+    auto cwd = std::filesystem::current_path(ec);
+    js.pop_back();  // the closing brace
+    js += ",\"agent\":{\"rev\":" + std::to_string(agent.rev) + ",\"event\":" + jsonStr(agent.event) +
+          ",\"file\":" + jsonStr(agent.file) + ",\"folder\":" + jsonStr(ec ? "" : pathUtf8(cwd.filename())) +
+          ",\"cwd\":" + jsonStr(ec ? "" : pathUtf8(cwd)) + "}}";
+    return Response{200, "application/json", js};
+  }
   if (p == "/api/listing") return Response{200, "application/json", s.listing()};
   if (p == "/api/memory") {
     uint32_t addr = static_cast<uint32_t>(strtoul(req.q("addr", "0x10010000").c_str(), nullptr, 0));
@@ -916,7 +990,91 @@ Response handle(Session& s, const Request& req, const std::string& initialFile) 
   return err(404, "not found");
 }
 
+// Where a running IDE says which port it is on, for `mips mcp` to find it.
+std::filesystem::path discoveryFile() {
+  const char* home = getenv("HOME");
+#ifdef _WIN32
+  if (!home) home = getenv("USERPROFILE");
+#endif
+  if (!home) return {};
+  return pathFromUtf8(home) / ".mips" / "gui.json";
+}
+
+void writeDiscovery(int port) {
+  auto f = discoveryFile();
+  if (f.empty()) return;
+  std::error_code ec;
+  std::filesystem::create_directories(f.parent_path(), ec);
+  std::ofstream out(f, std::ios::binary | std::ios::trunc);
+  if (out) out << "{\"port\":" << port << "}\n";
+}
+
+void startSockets() {
+  static bool started = false;
+  if (started) return;
+  started = true;
+#ifdef _WIN32
+  WSADATA wsa;
+  WSAStartup(MAKEWORD(2, 2), &wsa);
+#else
+  signal(SIGPIPE, SIG_IGN);
+#endif
+}
+
 }  // namespace
+
+int guiDiscoveredPort() {
+  std::ifstream in(discoveryFile(), std::ios::binary);
+  std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  size_t k = s.find("\"port\":");
+  return k == std::string::npos ? 0 : atoi(s.c_str() + k + 7);
+}
+
+int guiApiLocal(const std::string& method, const std::string& target, const std::string& body, std::string& out) {
+  static Session session;
+  Request req;
+  req.method = method;
+  req.body = body;
+  req.host = "127.0.0.1";
+  req.client = "mcp";
+  parseTarget(target, req);
+  Response r = handle(session, req, "");
+  out = r.body;
+  return r.code;
+}
+
+int guiApiRemote(int port, const std::string& method, const std::string& target, const std::string& body,
+                 std::string& out) {
+  startSockets();
+  sock_t fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (!sockValid(fd)) return 0;
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0) { closeSock(fd); return 0; }
+  std::string host = "127.0.0.1:" + std::to_string(port);
+  std::string reqText = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nX-MIPS-Client: mcp\r\n" +
+                        "Content-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+  size_t off = 0;
+  while (off < reqText.size()) {
+    auto n = send(fd, reqText.data() + off, static_cast<int>(reqText.size() - off), 0);
+    if (n <= 0) { closeSock(fd); return 0; }
+    off += static_cast<size_t>(n);
+  }
+  std::string resp;
+  char buf[65536];
+  for (;;) {
+    auto n = recv(fd, buf, static_cast<int>(sizeof buf), 0);
+    if (n <= 0) break;
+    resp.append(buf, static_cast<size_t>(n));
+  }
+  closeSock(fd);
+  size_t he = resp.find("\r\n\r\n");
+  if (resp.rfind("HTTP/1.1 ", 0) != 0 || he == std::string::npos) return 0;
+  out = resp.substr(he + 4);
+  return atoi(resp.c_str() + 9);
+}
 
 int runGui(int port, const std::string& initialFile, bool openBrowser) {
 #ifdef _WIN32
@@ -962,6 +1120,7 @@ int runGui(int port, const std::string& initialFile, bool openBrowser) {
     }
   }
   listen(srv, 32);
+  writeDiscovery(port);
   std::string url = "http://127.0.0.1:" + std::to_string(port) + "/";
 #ifdef _WIN32
   printf("MIPS is running at %s\nKeep this window open while you use it; close it to quit.\n", url.c_str());

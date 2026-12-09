@@ -242,6 +242,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
   // MARK: menu
 
+  @objc func showAgentSetup(_ sender: Any?) { webView.evaluateJavaScript("window.showAgentSetup && showAgentSetup()") }
+
   @objc func showWorkspace(_ sender: Any?) { NSWorkspace.shared.open(currentFolder ?? workspace) }
   @objc func reloadPage(_ sender: Any?) { webView.reload() }
 
@@ -295,6 +297,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     winItem.submenu = winMenu
     main.addItem(winItem)
     NSApp.windowsMenu = winMenu
+
+    let helpItem = NSMenuItem()
+    let helpMenu = NSMenu(title: "Help")
+    helpMenu.addItem(withTitle: "Connect Claude Code or Codex…", action: #selector(showAgentSetup(_:)), keyEquivalent: "").target = self
+    helpItem.submenu = helpMenu
+    main.addItem(helpItem)
+    NSApp.helpMenu = helpMenu
 
     NSApp.mainMenu = main
   }

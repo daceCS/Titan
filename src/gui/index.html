@@ -91,6 +91,8 @@ footer svg { width: 14px; height: 14px; fill: currentColor; }
 #status.done::before { content: "✓"; font-size: 12px; }
 #metrics { font-family: var(--ui); }
 #metrics:empty { display: none; }
+#agentNote:empty { display: none; }
+#agentNote::before { content: "✦"; margin-right: 5px; }
 
 /* workbench layout */
 main { display: grid; grid-template-columns: 48px var(--sbw) minmax(0, 1fr) var(--regw); grid-template-rows: minmax(0, 1fr) var(--panelh); min-height: 0; }
@@ -305,6 +307,16 @@ body.no-explorer #explorer { display: none; }
 body.resizing, body.resizing * { user-select: none !important; }
 body.resizing-v, body.resizing-v * { cursor: ew-resize !important; }
 body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
+
+/* "Connect Claude Code or Codex" dialog */
+.agentbox { width: min(620px, calc(100vw - 40px)); padding: 14px 18px 12px; font-size: 13px; line-height: 1.5; overflow: auto; }
+.agentbox h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.agentbox p { margin: 6px 0; color: var(--muted); }
+.agentbox h3 { margin: 14px 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--heading); }
+.agentbox .cmd { display: flex; gap: 6px; align-items: flex-start; }
+.agentbox pre { flex: 1; margin: 0; padding: 6px 8px; background: var(--panel); border: 1px solid var(--border); font: 12px/1.45 var(--mono);
+  white-space: pre-wrap; word-break: break-all; user-select: text; }
+.agentbox .foot { display: flex; justify-content: flex-end; margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -420,9 +432,26 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
     <div class="qpfoot"><span class="err" id="qpErr"></span><button id="qpCancel">Cancel</button><button class="primary" id="qpOk">Open</button></div>
   </div>
 </div>
+<div class="qp hidden" id="agentDlg" role="dialog" aria-modal="true">
+  <div class="qpbox agentbox">
+    <h2>Connect Claude Code or Codex</h2>
+    <p>Run one command once in a terminal. Then ask the agent things like <i>“write a MIPS program that sorts an array and run it”</i>
+      or <i>“why does my program crash? step through it”</i>. While this window is open, you watch everything the agent does here;
+      without it, the agent uses a simulator of its own in its project folder.</p>
+    <h3>Claude Code</h3>
+    <div class="cmd"><pre id="cmdClaude"></pre><button data-copy="cmdClaude">Copy</button></div>
+    <h3>Codex</h3>
+    <div class="cmd"><pre id="cmdCodex"></pre><button data-copy="cmdCodex">Copy</button></div>
+    <p>Or add it to <code>~/.codex/config.toml</code> yourself:</p>
+    <div class="cmd"><pre id="cmdCodexToml"></pre><button data-copy="cmdCodexToml">Copy</button></div>
+    <p>Other MCP apps: run <code>mips mcp</code> (this program with the argument <code>mcp</code>) as a stdio server.</p>
+    <div class="foot"><button class="primary" id="agentClose">Done</button></div>
+  </div>
+</div>
 <footer>
   <span id="status">no program</span>
   <span id="metrics"></span>
+  <span id="agentNote" title="What the connected coding agent (MCP) did last"></span>
   <span class="spacer"></span>
   <span id="cursorPos">Ln 1, Col 1</span>
   <span>Tab Size: 8</span>
@@ -725,7 +754,9 @@ function renderFileMenu() {
     (rec.length ? '<div class="msep"></div><div class="mhead">Open Recent</div>' +
       rec.map(p => `<button class="recent" data-recent="${esc(p)}" title="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("") : "") +
     '<div class="msep"></div>' +
-    item("save", "Save", "Ctrl+S");
+    item("save", "Save", "Ctrl+S") +
+    '<div class="msep"></div>' +
+    item("agent", "Connect Claude Code or Codex…", "");
 }
 $("btnFile").addEventListener("click", e => {
   e.stopPropagation();
@@ -738,7 +769,7 @@ $("fileMenu").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   $("fileMenu").classList.remove("open");
   if (b.dataset.recent) { openFolderPath(b.dataset.recent); return; }
-  ({ new: startNewFile, openFile: () => openDialog("file"), openFolder: () => openDialog("folder"), save })[b.dataset.act]();
+  ({ new: startNewFile, openFile: () => openDialog("file"), openFolder: () => openDialog("folder"), save, agent: showAgentSetup })[b.dataset.act]();
 });
 $("xOpen").addEventListener("click", e => { e.stopPropagation(); openDialog("folder"); });
 
@@ -773,6 +804,30 @@ async function openFolderPath(dir, file) {
 }
 // Called by MIPS.app after its Finder dialog: a folder path, and a file name in it (or null).
 window.mipsNativeOpen = (dir, file) => openFolderPath(dir, file || undefined);
+
+// Shows the one-line commands that register `mips mcp` with Claude Code and Codex.
+function showAgentSetup() {
+  const exe = S.config?.exe || "mips";
+  const q = exe.includes(" ") || exe.includes("\\") ? `"${exe}"` : exe;
+  $("cmdClaude").textContent = `claude mcp add --scope user mips -- ${q} mcp`;
+  $("cmdCodex").textContent = `codex mcp add mips -- ${q} mcp`;
+  $("cmdCodexToml").textContent = `[mcp_servers.mips]\ncommand = ${JSON.stringify(exe)}\nargs = ["mcp"]`;
+  $("agentDlg").classList.remove("hidden");
+}
+window.showAgentSetup = showAgentSetup;
+$("agentClose").addEventListener("click", () => $("agentDlg").classList.add("hidden"));
+$("agentDlg").addEventListener("mousedown", e => { if (e.target.id === "agentDlg") $("agentDlg").classList.add("hidden"); });
+$("agentDlg").addEventListener("keydown", e => { if (e.key === "Escape") $("agentDlg").classList.add("hidden"); });
+$("agentDlg").addEventListener("click", async e => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const text = $(b.dataset.copy).textContent;
+  try { await navigator.clipboard.writeText(text); }
+  catch {  // older WebViews: copy through a selection
+    const r = document.createRange(); r.selectNodeContents($(b.dataset.copy));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand("copy"); sel.removeAllRanges();
+  }
+  b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500);
+});
 
 const D = { mode: "folder", path: "", parent: "", home: "", sep: "/", entries: [], hl: -1 };
 function openDialog(mode) {
@@ -1030,8 +1085,70 @@ async function refresh() {
   S.st = st; S.status = st.status;
   renderState();
   pollTools();
+  followAgent(st);
   return st;
 }
+
+/* ---------- follow a coding agent (Claude Code, Codex, ...) connected through `mips mcp` ---------- */
+const AGENT_LABELS = { save: "saved", assemble: "assembled", openfolder: "opened folder", run: "ran the program",
+  step: "stepped", reset: "reset the program", backstep: "backstepped", breakpoint: "set breakpoints",
+  input: "typed input", pause: "paused the program" };
+async function reloadFromDisk(path) {
+  $("src").value = await api("/api/file?path=" + encodeURIComponent(path));
+  S.dirty = false; S.errLines.clear();
+  updateFileLabel(); renderEditor();
+}
+async function followAgent(st) {
+  const a = st.agent;
+  if (!a) return;
+  if (S.agentRev === undefined) { S.agentRev = a.rev; return; }  // what happened before this page loaded
+  if (a.rev === S.agentRev || S.following) return;
+  S.agentRev = a.rev; S.following = true;
+  try {
+    const what = `${AGENT_LABELS[a.event] || a.event}${a.file ? " " + a.file : a.event === "openfolder" ? " " + a.folder : ""}`;
+    $("agentNote").textContent = "Agent " + what;
+    msg("Coding agent " + what, "ok");
+    if (a.event === "openfolder" && a.cwd !== S.config?.cwd) {
+      if (S.dirty) msg("Your unsaved edits are kept in the editor as an untitled file.", "warn");
+      setFolder({ folder: a.folder, cwd: a.cwd });
+      if (!S.dirty) { S.path = ""; $("src").value = ""; updateFileLabel(); renderEditor(); }
+      X.open.clear(); X.sel = null;
+      await loadFileList();
+    } else if (a.event === "save") {
+      await loadFileList(a.file === S.path || !S.dirty ? a.file : undefined);
+      if (a.file === S.path) {
+        if (S.dirty) msg(`The agent changed ${a.file} on disk; your unsaved edits are kept (save to overwrite, or reopen it).`, "warn");
+        else await reloadFromDisk(a.file);
+      } else if (!S.dirty) await openFile(a.file);
+    } else if (a.event === "assemble") {
+      if (!S.dirty) { if (a.file !== S.path) await openFile(a.file); else await reloadFromDisk(a.file); }
+      S.bps.clear(); S.prevSt = null; S.memPrev = null; S.errLines.clear();
+      if (st.status === "empty") { msg(`The agent's assembly of ${a.file} failed; it got the errors.`, "warn"); }
+      else {
+        S.asmSource = $("src").value;
+        S.asmArgs = $("args").value + "|" + $("optSm").checked + "|" + $("optDb").checked;
+        await loadListing();
+        switchTab("exec");
+      }
+      renderEditor();
+    } else if (st.status !== "empty" && S.tab !== "exec") switchTab("exec");
+    if (st.bps) {
+      S.bps = new Set(st.bps);
+      for (const [addr, tr] of S.rowByAddr) tr.classList.toggle("bp", S.bps.has(addr));
+    }
+    if (st.status === "running" || st.status === "input") startPolling();
+    if (S.st) renderPc(S.st.status === "running" || S.st.status === "input");
+  } catch (e) { msg(e.message, "err"); }
+  finally { S.following = false; }
+}
+// While idle, look once a second for what an agent did (cheap: no redraw unless something changed).
+setInterval(async () => {
+  if (pollTimer || S.following || document.hidden) return;
+  try {
+    const st = await api("/api/state?con=" + S.conEnd);
+    if (st.agent && st.agent.rev !== S.agentRev || st.status !== S.status || st.conEnd !== S.conEnd) refresh();
+  } catch {}
+}, 1000);
 function appendConsole(text) {
   if (!text) return;
   const c = $("console");
