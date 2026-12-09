@@ -90,6 +90,18 @@ std::string state(const CPU& c) {
 
 bool finished(StopReason r) { return r != StopReason::MaxSteps; }
 
+// Why a run stopped, with the CPU's error message, for failure reports.
+std::string stopInfo(StopReason r, const CPU& c) {
+  static const char* const names[] = {"exit", "dropped off", "step limit", "error", "breakpoint"};
+  std::string s = std::string("stopped: ") + names[static_cast<int>(r)];
+  if (r == StopReason::Error) {
+    char pc[16];
+    snprintf(pc, sizeof pc, "%08x", c.errorPc);
+    s += std::string(" at ") + pc + ": " + c.errorMessage;
+  }
+  return s;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -120,7 +132,7 @@ int main(int argc, char** argv) {
 
   // Untraced reference run.
   auto ref = load(s);
-  ref->cpu->run(kCap);
+  const StopReason refStop = ref->cpu->run(kCap);
   ref->cpu->sys().flush();
   const uint64_t total = ref->cpu->steps;
   const std::string refState = state(*ref->cpu), refOut = ref->out;
@@ -129,12 +141,13 @@ int main(int argc, char** argv) {
   auto tr = load(s);
   Tracer t;
   t.backstep = t.stats = t.cache = t.memmap = t.bht = true;
-  t.run(*tr->cpu, kCap, true);
+  const StopReason trStop = t.run(*tr->cpu, kCap, true);
   tr->cpu->sys().flush();
   int fails = 0;
   if (state(*tr->cpu) != refState || tr->out != refOut) {
-    printf("FAIL %s: traced run differs\n--- untraced\n%s\n%s\n--- traced\n%s\n%s\n", argv[1], refState.c_str(),
-           refOut.c_str(), state(*tr->cpu).c_str(), tr->out.c_str());
+    printf("FAIL %s: traced run differs\n--- untraced (%s)\n%s\n[output]\n%s\n[end]\n--- traced (%s)\n%s\n[output]\n%s\n[end]\n",
+           argv[1], stopInfo(refStop, *ref->cpu).c_str(), refState.c_str(), refOut.c_str(),
+           stopInfo(trStop, *tr->cpu).c_str(), state(*tr->cpu).c_str(), tr->out.c_str());
     return 1;
   }
   if (t.istats.total != total) {
