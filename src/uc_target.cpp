@@ -10,6 +10,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "lineasm.h"
 #include "rv32asm.h"
@@ -386,8 +390,20 @@ class UnicornTarget : public Target {
     }
     for (const auto& w : prog.text) uc_mem_write(uc_, w.addr, w.bytes.data(), w.bytes.size());
     for (const auto& c : prog.data) uc_mem_write(uc_, c.addr, c.bytes.data(), c.bytes.size());
+    // Instructions are counted a translated block at a time (blockCb): a hook on every
+    // instruction makes Unicorn call back after each one, which costs most of its speed.
+    // Per-instruction hooks exist only while finishing a run exactly (precise mode) and on
+    // breakpoint addresses.
+    blockCount_.clear();
+    bpHooks_.clear();
+    hookedBps_.clear();
+    preciseHook_ = 0;
+    precise_ = !cs_;  // no disassembler to count a block with: count every instruction
     uc_hook h;
-    uc_hook_add(uc_, &h, UC_HOOK_CODE, reinterpret_cast<void*>(&codeCb), this, 1, 0);
+    if (precise_)
+      uc_hook_add(uc_, &h, UC_HOOK_CODE, reinterpret_cast<void*>(&codeCb), this, 1, 0);
+    else
+      uc_hook_add(uc_, &h, UC_HOOK_BLOCK, reinterpret_cast<void*>(&blockCb), this, 1, 0);
     uc_hook_add(uc_, &h, UC_HOOK_INTR, reinterpret_cast<void*>(&intrCb), this, 1, 0);
     uc_hook_add(uc_, &h, UC_HOOK_MEM_INVALID, reinterpret_cast<void*>(&memCb), this, 1, 0);
     uint64_t sp = d_.stackTop;
@@ -409,11 +425,24 @@ class UnicornTarget : public Target {
     limit_ = maxSteps;
     skipBp_ = skipBp;
     first_ = true;
+    seenBlock_ = false;
     reason_ = Reason::None;
-    uint64_t pc = readReg(d_.pcReg);
-    uint64_t begin = d_.thumb ? (pc | 1) : pc;
-    uc_err err = uc_emu_start(uc_, begin, textEnd_, 0, 0);
+    startPc_ = readReg(d_.pcReg);
+    if (!countEach()) syncBreakpointHooks();
+    uc_err err = startEmu();
+    if (overflow_ && err == UC_ERR_OK && reason_ == Reason::None && !exited_) {
+      // The next block would pass the limit: run up to it one instruction at a time.
+      setPrecise(true);
+      err = startEmu();
+      setPrecise(false);
+    }
     uint32_t now = static_cast<uint32_t>(readReg(d_.pcReg));
+    if (err != UC_ERR_OK && inBlock_) {
+      // A fault: the block hook counted the whole block, but only the instructions up to
+      // the faulting one (which counts, as it did when every instruction was counted) ran.
+      uint32_t rest = countInsns(now, curBlockEnd_ - now);
+      if (rest > 0) steps_ -= rest - 1;
+    }
     if (exited_) return StopReason::Exit;
     switch (reason_) {
       case Reason::Breakpoint: return StopReason::Breakpoint;
@@ -497,6 +526,114 @@ class UnicornTarget : public Target {
     if (uc_) uc_close(uc_);
     uc_ = nullptr;
     loaded_ = false;
+  }
+
+  // True when every instruction is counted by codeCb: no Capstone for this ISA (always), or
+  // while a run finishes exactly up to its limit (precise mode).
+  bool countEach() const { return precise_; }
+
+  uc_err startEmu() {
+    overflow_ = false;
+    inBlock_ = false;
+    uint64_t pc = readReg(d_.pcReg);
+    uint64_t begin = d_.thumb ? (pc | 1) : pc;
+    return uc_emu_start(uc_, begin, textEnd_, 0, 0);
+  }
+
+  // Translated code carries the hooks that existed when it was translated, so adding or
+  // removing one has to drop it.
+  void flushTranslations() {
+#ifdef uc_ctl_flush_tb
+    uc_ctl_flush_tb(uc_);
+#endif
+  }
+
+  void setPrecise(bool on) {
+    if (on == precise_ || !cs_) return;
+    if (on) {
+      uc_hook_add(uc_, &preciseHook_, UC_HOOK_CODE, reinterpret_cast<void*>(&codeCb), this, 1, 0);
+    } else {
+      uc_hook_del(uc_, preciseHook_);
+      preciseHook_ = 0;
+    }
+    precise_ = on;
+    flushTranslations();
+  }
+
+  // One code hook per breakpoint address, so only those instructions call back.
+  void syncBreakpointHooks() {
+    if (bps_ == hookedBps_) return;
+    for (uc_hook h : bpHooks_) uc_hook_del(uc_, h);
+    bpHooks_.clear();
+    for (uint32_t a : bps_) {
+      uc_hook h;
+      if (uc_hook_add(uc_, &h, UC_HOOK_CODE, reinterpret_cast<void*>(&bpCb), this, a, a) == UC_ERR_OK)
+        bpHooks_.push_back(h);
+    }
+    hookedBps_ = bps_;
+    flushTranslations();
+  }
+
+  // How many instructions the `size` bytes at `addr` hold.
+  uint32_t countInsns(uint64_t addr, uint64_t size) const {
+    if (!cs_ || size == 0 || size > (1u << 20)) return 0;
+    std::vector<uint8_t> buf(size);
+    if (uc_mem_read(uc_, addr, buf.data(), size) != UC_ERR_OK) return 0;
+    const uint8_t* code = buf.data();
+    size_t left = buf.size();
+    uint64_t at = addr;
+    uint32_t n = 0;
+    cs_insn* insn = cs_malloc(cs_);
+    while (left > 0) {
+      if (cs_disasm_iter(cs_, &code, &left, &at, insn)) {
+        n++;
+      } else {  // bytes Capstone cannot decode but the CPU ran: count them as one instruction
+        n++;
+        break;
+      }
+    }
+    cs_free(insn, 1);
+    return n;
+  }
+
+  uint32_t blockInsns(uint64_t addr, uint32_t size) {
+    auto it = blockCount_.find(addr);
+    if (it != blockCount_.end() && it->second.first == size) return it->second.second;
+    uint32_t n = countInsns(addr, size);
+    blockCount_[addr] = {size, n};
+    return n;
+  }
+
+  static void blockCb(uc_engine* uc, uint64_t addr, uint32_t size, void* user) {
+    auto* t = static_cast<UnicornTarget*>(user);
+    if (t->precise_) return;  // codeCb counts every instruction
+    if (t->seenBlock_) t->first_ = false;  // an instruction has run in this run
+    t->seenBlock_ = true;
+    uint32_t n = t->blockInsns(addr, size);
+    if (t->limit_ >= 0 && t->steps_ + n > static_cast<uint64_t>(t->limit_)) {
+      t->overflow_ = true;  // stop before the block; run() finishes it exactly
+      t->inBlock_ = false;
+      uc_emu_stop(uc);
+      return;
+    }
+    t->steps_ += n;
+    t->inBlock_ = true;
+    t->curBlockEnd_ = addr + size;
+  }
+
+  static void bpCb(uc_engine* uc, uint64_t addr, uint32_t, void* user) {
+    auto* t = static_cast<UnicornTarget*>(user);
+    if (t->precise_) return;  // codeCb checks breakpoints itself
+    if (t->first_ && t->skipBp_ && addr == t->startPc_) {
+      t->first_ = false;  // continuing from this breakpoint
+      return;
+    }
+    if (!t->bps_.count(static_cast<uint32_t>(addr))) return;
+    // The block hook counted this whole block, but this instruction and the rest of it have not run.
+    if (t->inBlock_ && addr < t->curBlockEnd_) t->steps_ -= t->countInsns(addr, t->curBlockEnd_ - addr);
+    t->inBlock_ = false;
+    t->reason_ = Reason::Breakpoint;
+    uc_emu_stop(uc);
   }
 
   static void codeCb(uc_engine* uc, uint64_t addr, uint32_t, void* user) {
@@ -625,6 +762,13 @@ class UnicornTarget : public Target {
   uint64_t steps_ = 0;
   int64_t limit_ = -1;
   bool skipBp_ = true, first_ = true, exited_ = false;
+  // Block counting: see load().
+  bool precise_ = false, overflow_ = false, seenBlock_ = false, inBlock_ = false;
+  uint64_t startPc_ = 0, curBlockEnd_ = 0;
+  uc_hook preciseHook_ = 0;
+  std::vector<uc_hook> bpHooks_;
+  std::unordered_set<uint32_t> hookedBps_;
+  std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> blockCount_;  // addr -> (size, insns)
   Reason reason_ = Reason::None;
   int exitCode_ = 0;
   std::string errMsg_, memErr_, outbuf_;
