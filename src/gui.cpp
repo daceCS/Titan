@@ -38,6 +38,7 @@ static bool sockValid(sock_t s) { return s >= 0; }
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -721,7 +722,9 @@ Response handle(Session& s, const Request& req, const std::string& initialFile) 
                     std::string(reinterpret_cast<const char*>(index_html), index_html_len)};
   if (p == "/api/config") {
     std::ostringstream js;
-    js << "{\"initial\":" << jsonStr(initialFile) << "}";
+    std::error_code ec;
+    std::string folder = std::filesystem::current_path(ec).filename().string();
+    js << "{\"initial\":" << jsonStr(initialFile) << ",\"folder\":" << jsonStr(ec ? "" : folder) << "}";
     return Response{200, "application/json", js.str()};
   }
   if (p == "/api/files") {
