@@ -239,15 +239,24 @@ tr.hitrow td { background: var(--hit); } tr.missrow td { background: var(--miss)
 .legend span { display: inline-flex; align-items: center; gap: 3px; }
 .legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; border: 1px solid var(--border); }
 
-/* Claude Code chat side bar */
+/* AI chat side bar */
 #chat { grid-row: 1 / span 2; grid-column: 2; position: relative; background: var(--sidebar); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 body:not(.view-chat) #chat, body.no-explorer #chat, body.view-chat #explorer { display: none; }
 #chat .xtitle { gap: 4px; padding-right: 8px; }
 #chat .xtitle span:first-child { flex: 1; }
+.chatacts { display: flex; gap: 2px; align-items: center; }
 .chatacts button { width: 24px; height: 22px; padding: 0; background: none; border: 0; border-radius: 4px; display: grid; place-items: center; color: var(--text); }
 .chatacts button:hover:not(:disabled) { background: rgba(128, 128, 128, .25); }
 .chatacts svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.chatagent { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
+.chatagent .cdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); opacity: .55; }
+.chatagent .cdot.on { background: var(--ok); opacity: 1; }
+#chatAgent { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
+.cempty .csub { color: var(--muted); font-size: 11px; margin: -2px 0 8px; }
+.cempty .cswitch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cempty .cfoot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.cempty .cfoot code { font: 11px var(--mono); padding: 0 3px; border-radius: 3px; background: rgba(128, 128, 128, .16); }
 #chatLog { flex: 1; overflow: auto; min-height: 0; padding: 4px 14px 10px; user-select: text; line-height: 1.5; overflow-wrap: anywhere; }
 .cuser { margin: 12px 0 8px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; }
 .cbot { margin: 6px 0; }
@@ -398,7 +407,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 <main>
   <nav class="activity" aria-label="Views">
     <button id="actExplorer" class="active" title="Explorer (Ctrl/Cmd+B)"><svg viewBox="0 0 24 24"><path d="M15 3H8.5A1.5 1.5 0 0 0 7 4.5v12A1.5 1.5 0 0 0 8.5 18h9a1.5 1.5 0 0 0 1.5-1.5V7z"/><path d="M15 3v4h4"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H15"/></svg></button>
-    <button id="actChat" title="Claude Code chat"><svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4 3.5V16h-.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M12 6.8l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg></button>
+    <button id="actChat" title="AI Chat"><svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4 3.5V16h-.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M12 6.8l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg></button>
     <button data-tab="exec" title="Execute"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg></button>
   </nav>
   <aside id="explorer" aria-label="Explorer">
@@ -416,14 +425,21 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
     <div id="xtree" tabindex="0" role="tree"></div>
     <div class="sash v" id="xsash" title="Drag to resize · double-click to reset"></div>
   </aside>
-  <aside id="chat" aria-label="Claude Code">
-    <div class="xtitle"><span>Claude Code</span>
-      <span class="chatacts"><button id="chatNew" title="New chat"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></span></div>
+  <aside id="chat" aria-label="AI Chat">
+    <div class="xtitle"><span>AI Chat</span>
+      <span class="chatacts">
+        <button id="chatSetup" title="Connect Coding Agents (MCP)…"><svg viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M5 11l-1.5 1.5a2.1 2.1 0 0 1-3-3L2 8M11 5l1.5-1.5a2.1 2.1 0 0 1 3 3L14 8"/></svg></button>
+        <button id="chatNew" title="New chat"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+      </span></div>
+    <div class="chatagent">
+      <span class="cdot" id="chatDot" title="Agent status"></span>
+      <select id="chatAgent" aria-label="Coding agent"></select>
+    </div>
     <div id="chatLog"></div>
     <div class="chatcompose">
-      <textarea id="chatIn" rows="3" spellcheck="true" placeholder="Ask Claude to write, run or debug MIPS code…"></textarea>
+      <textarea id="chatIn" rows="3" spellcheck="true" placeholder="Ask the coding agent to write, run or debug MIPS code…"></textarea>
       <div class="chatbar"><span id="chatHint">Enter to send · Shift+Enter for a new line</span>
-        <button id="chatStop" class="hidden" title="Stop Claude">Stop</button><button id="chatSend" class="primary">Send</button></div>
+        <button id="chatStop" class="hidden" title="Stop agent">Stop</button><button id="chatSend" class="primary">Send</button></div>
     </div>
     <div class="sash v" id="csash" title="Drag to resize · double-click to reset"></div>
   </aside>
@@ -497,18 +513,32 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 </div>
 <div class="qp hidden" id="agentDlg" role="dialog" aria-modal="true">
   <div class="qpbox agentbox">
-    <h2>Connect Claude Code or Codex</h2>
-    <p>To chat with Claude Code inside this window, open the <a href="#" id="agentToChat">Claude Code chat</a> in the side bar
-      (the speech-bubble icon). To use an agent from a terminal or another app instead:</p>
-    <p>Run one command once in a terminal. Then ask the agent things like <i>“write a MIPS program that sorts an array and run it”</i>
+    <h2>Connect Coding Agents (MCP)</h2>
+    <p>To chat inside this window using Claude Code, Codex, Antigravity (Google), Gemini CLI, GitHub Copilot, Cursor, or OpenCode, open
+      <a href="#" id="agentToChat">AI Chat</a> in the side bar (the speech-bubble icon). To use an agent from a terminal
+      or another app instead:</p>
+    <p>Register <code>titan mcp</code> once, then ask the agent things like <i>“write a MIPS program that sorts an array and run it”</i>
       or <i>“why does my program crash? step through it”</i>. While this window is open, you watch everything the agent does here;
       without it, the agent uses a simulator of its own in its project folder.</p>
     <h3>Claude Code</h3>
     <div class="cmd"><pre id="cmdClaude"></pre><button data-copy="cmdClaude">Copy</button></div>
     <h3>Codex</h3>
     <div class="cmd"><pre id="cmdCodex"></pre><button data-copy="cmdCodex">Copy</button></div>
-    <p>Or add it to <code>~/.codex/config.toml</code> yourself:</p>
+    <p>Or add it to <code>~/.codex/config.toml</code>:</p>
     <div class="cmd"><pre id="cmdCodexToml"></pre><button data-copy="cmdCodexToml">Copy</button></div>
+    <h3>Antigravity CLI (Google)</h3>
+    <div class="cmd"><pre id="cmdAntigravity"></pre><button data-copy="cmdAntigravity">Copy</button></div>
+    <h3>Gemini CLI</h3>
+    <div class="cmd"><pre id="cmdGemini"></pre><button data-copy="cmdGemini">Copy</button></div>
+    <h3>GitHub Copilot CLI</h3>
+    <p>Add to <code>~/.copilot/mcp-config.json</code>:</p>
+    <div class="cmd"><pre id="cmdCopilot"></pre><button data-copy="cmdCopilot">Copy</button></div>
+    <h3>Cursor</h3>
+    <p>Add to <code>~/.cursor/mcp.json</code>:</p>
+    <div class="cmd"><pre id="cmdCursor"></pre><button data-copy="cmdCursor">Copy</button></div>
+    <h3>OpenCode</h3>
+    <p>Add to <code>opencode.json</code>:</p>
+    <div class="cmd"><pre id="cmdOpenCode"></pre><button data-copy="cmdOpenCode">Copy</button></div>
     <p>Other MCP apps: run <code>titan mcp</code> (this program with the argument <code>mcp</code>) as a stdio server.</p>
     <div class="foot"><button class="primary" id="agentClose">Done</button></div>
   </div>
@@ -779,15 +809,67 @@ $("xsection").addEventListener("click", () => {
   $("xsecTw").firstChild.style.transform = X.sectionOpen ? "rotate(90deg)" : "";
 });
 
-/* ---------- Claude Code chat (side bar): the server runs `claude -p` with the titan tools, the page polls its output ---------- */
-const C = { epoch: 0, next: 0, running: false, available: null, timer: null, loaded: false,
-  cur: null, curText: "", msgId: null, streamed: new Set(), tools: new Map(), gotResult: false };
+/* ---------- AI chat (side bar): runs a local coding agent with the titan MCP tools, the page polls its output ---------- */
+const AGENTS = {
+  claude: {
+    name: "Claude Code",
+    account: "Claude account",
+    install: "curl -fsSL https://claude.ai/install.sh | bash",
+    login: "claude",
+  },
+  codex: {
+    name: "Codex",
+    account: "ChatGPT / OpenAI account",
+    install: "npm install -g @openai/codex",
+    login: "codex login",
+  },
+  antigravity: {
+    name: "Antigravity (Google)",
+    account: "Google account (replaces personal Gemini CLI login)",
+    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    login: "agy",
+  },
+  gemini: {
+    name: "Gemini CLI",
+    account: "Gemini API key (GEMINI_API_KEY) or Enterprise account",
+    install: "npm install -g @google/gemini-cli",
+    login: "gemini",
+  },
+  copilot: {
+    name: "GitHub Copilot",
+    account: "GitHub Copilot account",
+    install: "npm install -g @github/copilot",
+    login: "copilot",
+  },
+  cursor: {
+    name: "Cursor",
+    account: "Cursor account",
+    install: "curl https://cursor.com/install -fsS | bash",
+    login: "cursor-agent login",
+  },
+  opencode: {
+    name: "OpenCode",
+    account: "ChatGPT, Claude, Copilot, Gemini, or API key",
+    install: "curl -fsSL https://opencode.ai/install | bash",
+    login: "opencode auth login",
+  },
+};
+const agentMeta = id => AGENTS[id] || AGENTS.claude;
+const savedAgent = localStorage.getItem("mips.agent");
+const C = {
+  agent: savedAgent && AGENTS[savedAgent] ? savedAgent : "",
+  agents: [],
+  epoch: 0, next: 0, running: false, runningAgent: "", available: null, timer: null, loaded: false,
+  cur: null, curText: "", curId: null, msgId: null, streamed: new Set(), tools: new Map(), gotResult: false,
+};
 const TOOL_LABEL = { write_file: "Wrote", read_file: "Read", assemble: "Assembled", run: "Ran the program", step: "Stepped",
   send_input: "Typed", set_breakpoints: "Set breakpoints", get_state: "Looked at the registers", read_memory: "Read memory at",
   reset: "Reset the program", pause: "Paused the program", backstep: "Backstepped", open_folder: "Opened folder",
   get_workspace: "Looked at the workspace" };
 const CHAT_EXAMPLES = ["Write a program that prints the first 20 prime numbers and run it",
   "Explain what the open file does, line by line", "My program crashes. Step through it and find out why"];
+const AUTH_RE = /log ?in|sign ?in|api key|auth(entic|oriz)|not logged|unauthorized|credentials|set an auth method/i;
+const NOISE_LOG_RE = /^(?:Warning:\s*256-color support not detected|Ripgrep is not available\.\s*Falling back to GrepTool)/i;
 
 function chatInline(t) {
   return esc(t).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
@@ -839,58 +921,161 @@ function chatAdd(cls, html) {
 const chatNote = (text, err) => chatAdd("cnote" + (err ? " err" : ""), esc(text));
 function chatScroll() { const log = $("chatLog"); if (log.scrollTop + log.clientHeight >= log.scrollHeight - 80) log.scrollTop = log.scrollHeight; }
 
+function chatSyncPicker() {
+  const sel = $("chatAgent");
+  const list = C.agents.length ? C.agents : Object.entries(AGENTS).map(([id, a]) => ({ id, name: a.name, available: false, path: "" }));
+  const key = list.map(a => `${a.id}:${a.available ? 1 : 0}`).join(",");
+  if (sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.innerHTML = list.map(a => `<option value="${esc(a.id)}">${esc(a.name)}${a.available ? "" : " (not installed)"}</option>`).join("");
+  }
+  if (C.agent && sel.value !== C.agent) sel.value = C.agent;
+  const cur = list.find(a => a.id === C.agent);
+  const meta = agentMeta(C.agent);
+  const dot = $("chatDot");
+  dot.classList.toggle("on", !!(cur && cur.available));
+  dot.title = cur && cur.available ? `${meta.name} ready (${cur.path})` : `${meta.name} not found`;
+  $("chatIn").placeholder = `Ask ${meta.name} to write, run or debug MIPS code…`;
+  $("chatStop").title = `Stop ${meta.name}`;
+  sel.disabled = C.running;
+  sel.title = C.running ? "Stop the current reply to switch agents" : "Choose coding agent";
+}
+
 function chatEmpty(r) {
   const log = $("chatLog");
   log.innerHTML = "";
   const box = document.createElement("div");
   box.className = "cempty"; box.id = "chatEmpty";
+  const meta = agentMeta(C.agent);
   if (r && r.available === false) {
-    box.innerHTML = r.reason ? `<b>Claude Code chat</b><p>${esc(r.reason)}</p>` :
-      `<b>Claude Code isn't installed</b><p>The chat runs Claude Code on this computer. Install it from a terminal:</p>
-       <div class="cmd"><pre id="cmdInstall">curl -fsSL https://claude.ai/install.sh | bash</pre><button data-copy="cmdInstall">Copy</button></div>
-       <p>Then run <code>claude</code> once in the terminal to sign in, and come back here.</p><button id="chatRecheck">Check again</button>`;
+    if (r.reason) {
+      box.innerHTML = `<b>AI Chat</b><p>${esc(r.reason)}</p>`;
+    } else {
+      const others = (C.agents || []).filter(a => a.available && a.id !== C.agent);
+      const switchHtml = others.length ? `<p style="margin-top:12px">Or switch to an installed agent:</p><div class="cswitch">` +
+        others.map(a => `<button data-switch="${esc(a.id)}">${esc(a.name)}</button>`).join("") + `</div>` : "";
+      box.innerHTML = `<b>${esc(meta.name)} isn't installed</b>
+        <div class="csub">Sign in with your ${esc(meta.account)}</div>
+        <p>The chat runs ${esc(meta.name)} locally on this computer. Install it from a terminal:</p>
+        <div class="cmd"><pre id="cmdInstall">${esc(meta.install)}</pre><button data-copy="cmdInstall">Copy</button></div>
+        <p>Then run <code>${esc(meta.login)}</code> once in a terminal to sign in, and come back here.</p>
+        <button id="chatRecheck" class="primary">Check again</button>${switchHtml}`;
+    }
   } else {
-    box.innerHTML = `<b>Claude Code</b><p>Ask Claude to write, run or debug MIPS programs. It works in this window: files it writes open
+    box.innerHTML = `<b>${esc(meta.name)}</b>
+      <div class="csub">Uses your ${esc(meta.account)}</div>
+      <p>Ask ${esc(meta.name)} to write, run or debug MIPS programs. It works in this window: files it writes open
       in the editor, and you can watch the program run in the Execute view, the registers and Run I/O.</p>` +
-      CHAT_EXAMPLES.map(x => `<button class="ex">${esc(x)}</button>`).join("");
+      CHAT_EXAMPLES.map(x => `<button class="ex">${esc(x)}</button>`).join("") +
+      `<div class="cfoot">Not signed in yet? Run <code>${esc(meta.login)}</code> once in a terminal to sign in.</div>`;
   }
   log.appendChild(box);
 }
 $("chatLog").addEventListener("click", e => {
   copyButton(e);
-  if (e.target.id === "chatRecheck") chatPoll();
+  if (e.target.id === "chatRecheck") chatPoll(true);
+  const sw = e.target.closest("[data-switch]");
+  if (sw) { chatSelectAgent(sw.dataset.switch); return; }
   const ex = e.target.closest(".ex");
   if (ex) { $("chatIn").value = ex.textContent; $("chatIn").focus(); }
 });
+$("chatSetup").addEventListener("click", () => showAgentSetup());
 
+function chatSelectAgent(id) {
+  if (!id || !AGENTS[id] || C.running) return;
+  C.agent = id;
+  localStorage.setItem("mips.agent", id);
+  C.epoch = 0; C.next = 0; C.loaded = false;
+  C.cur = null; C.curText = ""; C.curId = null; C.msgId = null; C.streamed.clear(); C.tools.clear();
+  chatSyncPicker();
+  chatPoll();
+}
+$("chatAgent").addEventListener("change", e => chatSelectAgent(e.target.value));
+
+function normToolName(raw) {
+  return String(raw || "tool").replace(/^(?:mcp[_-]+)?titan[_:-]+/i, "");
+}
+function fmtToolOutput(val) {
+  if (val === undefined || val === null) return "";
+  if (typeof val === "string") return val;
+  if (Array.isArray(val)) return val.map(c => (c && typeof c === "object" ? (c.text ?? JSON.stringify(c)) : String(c ?? ""))).join("\n");
+  if (typeof val === "object") {
+    if (Array.isArray(val.content)) return fmtToolOutput(val.content);
+    if (typeof val.text === "string") return val.text;
+    if (typeof val.message === "string") return val.message;
+    try { return JSON.stringify(val, null, 2); } catch { return String(val); }
+  }
+  return String(val);
+}
 function chatToolLine(b) {
-  const name = b.name.replace(/^mcp__titan__/, ""), a = b.input || {};
+  const id = b.id || ("t_" + C.tools.size);
+  if (C.tools.has(id)) return C.tools.get(id);
+  const name = normToolName(b.name), a = b.input && typeof b.input === "object" ? b.input : {};
   const detail = a.path ?? (name === "send_input" ? JSON.stringify(a.text ?? "") : name === "step" || name === "backstep" ? (a.count > 1 ? a.count + " instructions" : "")
-    : name === "set_breakpoints" ? (a.lines || []).length ? (a.lines.length > 1 ? "on lines " : "on line ") + a.lines.join(", ") : "(cleared)" : name === "read_memory" ? String(a.address ?? "") : "");
+    : name === "set_breakpoints" ? (a.lines || []).length ? (a.lines.length > 1 ? "on lines " : "on line ") + a.lines.join(", ") : "(cleared)"
+    : name === "read_memory" ? String(a.address ?? "") : a.command ? String(a.command) : "");
   const el = chatAdd("ctool", `<details><summary><span class="ic">◌</span><span>${esc(TOOL_LABEL[name] || name)}</span><span class="d">${esc(String(detail))}</span></summary></details>`);
-  C.tools.set(b.id, el);
+  C.tools.set(id, el);
+  return el;
 }
 function chatToolDone(r) {
   const el = C.tools.get(r.tool_use_id); if (!el) return;
-  const text = Array.isArray(r.content) ? r.content.map(c => c.text || "").join("\n") : String(r.content ?? "");
+  const text = fmtToolOutput(r.content);
+  el.classList.remove("ok", "bad");
   el.classList.add(r.is_error ? "bad" : "ok");
   el.querySelector(".ic").textContent = r.is_error ? "✕" : "✓";
-  const pre = document.createElement("pre");
+  const det = el.querySelector("details");
+  let pre = det.querySelector("pre");
+  if (!pre) { pre = document.createElement("pre"); det.appendChild(pre); }
   pre.textContent = text.length > 6000 ? text.slice(0, 6000) + "\n…" : text;
-  el.querySelector("details").appendChild(pre);
+}
+function chatStreamAppend(chunk) {
+  if (!chunk) return;
+  if (!C.cur) { C.cur = chatAdd("cbot", ""); C.curText = ""; }
+  C.curText += chunk;
+  C.cur.innerHTML = chatMd(C.curText);
+  chatScroll();
+}
+function chatErrorNote(why) {
+  const meta = agentMeta(C.agent);
+  const hint = AUTH_RE.test(why) ? `\nRun \`${meta.login}\` once in a terminal to sign in, then try again.` : "";
+  chatNote(why + hint, true);
+}
+function extractCursorTool(tc) {
+  if (!tc || typeof tc !== "object") return { name: "tool", input: {}, result: "", isError: false };
+  if (tc.mcpToolCall) {
+    const m = tc.mcpToolCall;
+    return {
+      name: m.tool || m.name || "mcp",
+      input: m.input || m.args || m.arguments || {},
+      result: m.result ?? m.output ?? m.error ?? "",
+      isError: !!(m.isError || m.error || m.result?.isError),
+    };
+  }
+  const key = Object.keys(tc)[0];
+  const inner = key ? tc[key] : {};
+  return {
+    name: key ? key.replace(/ToolCall$/, "") : "tool",
+    input: inner?.args || inner?.input || {},
+    result: inner?.result ?? inner?.output ?? inner?.error ?? "",
+    isError: !!(inner?.isError || inner?.error),
+  };
 }
 function chatEvent(ev) {
-  switch (ev.type) {
+  const meta = agentMeta(C.agent);
+  const kind = ev.type || ev.event;
+  switch (kind) {
     case "mips_user":
-      C.cur = null; C.gotResult = false;
+      C.cur = null; C.curText = ""; C.curId = null; C.gotResult = false;
       chatAdd("cuser", esc(ev.text));
       break;
     case "system":
       if (ev.subtype === "init") {
         const m = (ev.mcp_servers || []).find(x => x.name === "titan");
-        if (m && m.status !== "connected") chatNote("The titan tools did not start (" + m.status + "), so Claude cannot use the simulator.", true);
+        if (m && m.status !== "connected") chatNote(`The titan tools did not start (${m.status}), so ${meta.name} cannot use the simulator.`, true);
       }
       break;
+    /* Claude Code streaming events */
     case "stream_event": {
       const e = ev.event || {};
       if (e.type === "message_start") C.msgId = e.message?.id;
@@ -902,53 +1087,255 @@ function chatEvent(ev) {
       } else if (e.type === "content_block_stop") C.cur = null;
       break;
     }
-    case "assistant":
-      for (const b of ev.message?.content || []) {
-        if (b.type === "text" && b.text && !C.streamed.has(ev.message.id)) chatAdd("cbot", chatMd(b.text));
-        else if (b.type === "tool_use") chatToolLine(b);
+    case "assistant": {
+      // Claude Code and Cursor CLI both emit `assistant` with `message.content`
+      const blocks = ev.message?.content || [];
+      if (C.agent === "cursor" && ev.timestamp_ms) {
+        for (const b of blocks) if (b.type === "text" && b.text) { chatStreamAppend(b.text); C.streamed.add("cursor_partial"); }
+      } else {
+        const skipText = (ev.message?.id && C.streamed.has(ev.message.id)) ||
+          (C.agent === "cursor" && C.streamed.has("cursor_partial"));
+        for (const b of blocks) {
+          if (b.type === "text" && b.text && !skipText) chatAdd("cbot", chatMd(b.text));
+          else if (b.type === "tool_use") { C.cur = null; chatToolLine(b); }
+        }
+        if (C.agent === "cursor") { C.cur = null; C.streamed.delete("cursor_partial"); }
       }
       break;
+    }
     case "user":
       for (const b of Array.isArray(ev.message?.content) ? ev.message.content : [])
         if (b.type === "tool_result") chatToolDone(b);
       break;
-    case "result":
-      C.gotResult = true;
-      if (ev.is_error || ev.subtype !== "success") {
-        const why = ev.result || (ev.errors || []).join("\n") || ev.subtype;
-        chatNote(why + (/log ?in|api key|auth/i.test(why) ? "\nRun `claude` once in a terminal to sign in, then try again." : ""), true);
+    /* Gemini CLI stream-json events */
+    case "init":
+      break;
+    case "message":
+      if (ev.role === "assistant" && typeof ev.content === "string") {
+        if (ev.delta) { chatStreamAppend(ev.content); C.streamed.add("gemini_delta"); }
+        else {
+          if (!C.streamed.has("gemini_delta") && ev.content) chatAdd("cbot", chatMd(ev.content));
+          C.cur = null; C.streamed.delete("gemini_delta");
+        }
       }
       break;
+    case "tool_use":
+      C.cur = null; C.streamed.delete("gemini_delta");
+      if (ev.part) {
+        // OpenCode `--format json` tool_use event
+        const p = ev.part, st = p.state || {};
+        const tid = p.callID || p.id || ("oc_" + C.tools.size);
+        chatToolLine({ id: tid, name: p.tool || "tool", input: st.input || {} });
+        if (st.status === "completed" || st.status === "error" || st.output !== undefined || st.error !== undefined) {
+          chatToolDone({ tool_use_id: tid, content: st.output ?? st.error ?? "", is_error: st.status === "error" || !!st.error });
+        }
+      } else {
+        // Gemini CLI `tool_use` event
+        chatToolLine({ id: ev.tool_id || ev.id, name: ev.tool_name || ev.name, input: ev.parameters || ev.input || {} });
+      }
+      break;
+    case "tool_result":
+      chatToolDone({
+        tool_use_id: ev.tool_id || ev.tool_use_id || ev.id,
+        content: ev.output ?? ev.content ?? ev.error ?? "",
+        is_error: ev.is_error || (ev.status && ev.status !== "success"),
+      });
+      break;
+    /* Codex CLI `--json` events */
+    case "thread.started":
+    case "turn.started":
+      break;
+    case "item.started": {
+      const it = ev.item || {};
+      if (it.type === "mcp_tool_call") { C.cur = null; chatToolLine({ id: it.id, name: it.tool || it.name, input: it.arguments || {} }); }
+      else if (it.type === "command_execution") { C.cur = null; chatToolLine({ id: it.id, name: "shell", input: { command: it.command || "" } }); }
+      break;
+    }
+    case "item.updated": {
+      const it = ev.item || {};
+      if (it.type === "agent_message" && typeof it.text === "string") {
+        if (!C.cur || C.curId !== it.id) { C.cur = chatAdd("cbot", ""); C.curId = it.id; }
+        C.curText = it.text;
+        C.cur.innerHTML = chatMd(C.curText);
+        if (it.id) C.streamed.add(it.id);
+        chatScroll();
+      }
+      break;
+    }
+    case "item.completed": {
+      const it = ev.item || {};
+      if (it.type === "agent_message" && typeof it.text === "string") {
+        if (C.cur && C.curId === it.id) { C.cur.innerHTML = chatMd(it.text); C.cur = null; C.curId = null; }
+        else if (!it.id || !C.streamed.has(it.id)) chatAdd("cbot", chatMd(it.text));
+      } else if (it.type === "mcp_tool_call") {
+        C.cur = null;
+        chatToolLine({ id: it.id, name: it.tool || it.name, input: it.arguments || {} });
+        chatToolDone({
+          tool_use_id: it.id,
+          content: it.result ?? it.error?.message ?? it.error ?? "",
+          is_error: it.status === "failed" || !!it.error,
+        });
+      } else if (it.type === "command_execution") {
+        C.cur = null;
+        chatToolLine({ id: it.id, name: "shell", input: { command: it.command || "" } });
+        chatToolDone({
+          tool_use_id: it.id,
+          content: it.aggregated_output ?? "",
+          is_error: it.exit_code !== undefined && it.exit_code !== 0,
+        });
+      }
+      break;
+    }
+    case "turn.completed":
+      C.gotResult = true; C.cur = null; C.curId = null;
+      break;
+    case "turn.failed":
+      C.gotResult = true; C.cur = null; C.curId = null;
+      chatErrorNote(ev.error?.message || ev.message || "Turn failed.");
+      break;
+    /* GitHub Copilot CLI `--output-format json` events */
+    case "session.start":
+    case "user.message":
+      break;
+    case "assistant.message_delta":
+      chatStreamAppend(ev.data?.deltaContent ?? ev.data?.content ?? "");
+      C.streamed.add("copilot_delta");
+      break;
+    case "assistant.message": {
+      const d = ev.data || {};
+      if (d.content && !C.streamed.has("copilot_delta")) chatAdd("cbot", chatMd(d.content));
+      C.cur = null; C.streamed.delete("copilot_delta");
+      for (const t of d.toolRequests || []) chatToolLine({ id: t.toolCallId, name: t.toolName, input: t.arguments || {} });
+      break;
+    }
+    case "tool.execution_start": {
+      const d = ev.data || {};
+      C.cur = null;
+      chatToolLine({ id: d.toolCallId, name: d.toolName, input: d.arguments || {} });
+      break;
+    }
+    case "tool.execution_complete": {
+      const d = ev.data || {};
+      chatToolDone({ tool_use_id: d.toolCallId, content: d.output ?? d.result ?? d.error ?? "", is_error: d.success === false });
+      break;
+    }
+    case "session.idle":
+      C.gotResult = true; C.cur = null;
+      break;
+    case "session.error":
+      C.gotResult = true; C.cur = null;
+      chatErrorNote(ev.data?.message || ev.message || "Copilot error.");
+      break;
+    /* Cursor CLI `tool_call` events */
+    case "tool_call": {
+      const info = extractCursorTool(ev.tool_call);
+      const tid = ev.call_id || ("cur_" + C.tools.size);
+      if (ev.subtype === "started") {
+        C.cur = null; C.streamed.delete("cursor_partial");
+        chatToolLine({ id: tid, name: info.name, input: info.input });
+      } else if (ev.subtype === "completed") {
+        chatToolLine({ id: tid, name: info.name, input: info.input });
+        chatToolDone({ tool_use_id: tid, content: info.result, is_error: info.isError });
+      }
+      break;
+    }
+    /* OpenCode `--format json` events */
+    case "step_start":
+      break;
+    case "text":
+      if (ev.part?.text) chatStreamAppend(ev.part.text);
+      break;
+    case "step_finish":
+      C.cur = null; C.gotResult = true;
+      break;
+    /* Antigravity CLI (`agy --output-format stream-json`) events */
+    case "step_update": {
+      const su = ev.step_update || ev;
+      const tid = "agy_" + (su.step_index ?? C.tools.size);
+      if (typeof su.text_delta === "string" && su.text_delta) {
+        chatStreamAppend(su.text_delta);
+        C.streamed.add("agy_delta");
+      } else if (su.step_type === "tool_call" || su.tool_info) {
+        C.cur = null;
+        const ti = su.tool_info || {};
+        chatToolLine({ id: tid, name: ti.name || "tool", input: ti.parameters || ti.input || {} });
+        if (su.state === "DONE" || su.state === "ERROR" || ti.output !== undefined || ti.error !== undefined) {
+          chatToolDone({ tool_use_id: tid, content: ti.output ?? ti.error ?? "", is_error: su.state === "ERROR" || !!ti.error });
+        }
+      } else if (su.state === "DONE" && su.step_type === "agent_response") {
+        C.cur = null;
+      }
+      break;
+    }
+    /* Shared result / error / exit / log */
+    case "error":
+      C.gotResult = true; C.cur = null;
+      chatErrorNote(ev.error?.message || ev.message || (typeof ev.error === "string" ? ev.error : "Agent error."));
+      break;
+    case "result": {
+      C.gotResult = true; C.cur = null;
+      const res = ev.result && typeof ev.result === "object" ? ev.result : ev;
+      const st = String(res.status || ev.subtype || "").toLowerCase();
+      if (res.response && !C.streamed.has("agy_delta") && C.agent === "antigravity") chatAdd("cbot", chatMd(res.response));
+      C.streamed.delete("agy_delta");
+      if (ev.is_error || (st && st !== "success")) {
+        const why = (typeof ev.result === "string" ? ev.result : "") || res.error?.message || ev.error?.message ||
+          (ev.errors || []).join("\n") || res.status || ev.subtype || "Request failed.";
+        chatErrorNote(why);
+      }
+      break;
+    }
     case "mips_exit":
+      C.cur = null; C.curId = null; C.streamed.delete("agy_delta");
       if (ev.stopped || ev.signal) chatNote("Stopped.");
-      else if (ev.code !== 0 && !C.gotResult) chatNote(`Claude Code quit with exit code ${ev.code}.`, true);
+      else if (ev.code !== 0 && !C.gotResult) chatNote(`${meta.name} quit with exit code ${ev.code}.`, true);
       break;
-    case "mips_log":
-      if (ev.text.trim()) chatNote(ev.text, true);
+    case "mips_log": {
+      const t = ev.text.trim();
+      if (!t || NOISE_LOG_RE.test(t)) break;
+      if (/no longer supported for Gemini Code Assist for individuals/i.test(t)) {
+        chatNote(t + "\nTip: Google moved personal accounts from Gemini CLI to Antigravity CLI. Switch the agent above to \"Antigravity (Google)\" (or set GEMINI_API_KEY to use Gemini CLI with an API key).", true);
+      } else if (AUTH_RE.test(t)) chatErrorNote(t);
+      else chatNote(t, true);
       break;
+    }
   }
 }
 function chatSetRunning(on) {
   C.running = on;
+  const meta = agentMeta(C.runningAgent || C.agent);
   $("chatStop").classList.toggle("hidden", !on);
   $("chatSend").disabled = on || C.available === false;
+  $("chatAgent").disabled = on;
+  $("chatAgent").title = on ? "Stop the current reply to switch agents" : "Choose coding agent";
   let work = $("chatWork");
   if (on && !work) {
-    work = document.createElement("div"); work.id = "chatWork"; work.className = "cwork"; work.textContent = "Claude is working";
+    work = document.createElement("div"); work.id = "chatWork"; work.className = "cwork"; work.textContent = `${meta.name} is working`;
     $("chatLog").appendChild(work); chatScroll();
+  } else if (on && work) {
+    work.textContent = `${meta.name} is working`;
   } else if (!on && work) work.remove();
 }
-async function chatPoll() {
+async function chatPoll(recheck = false) {
   clearTimeout(C.timer); C.timer = null;
   let r;
-  try { r = await api(`/api/agent?epoch=${C.epoch}&since=${C.next}`); }
+  try {
+    const q = new URLSearchParams({ epoch: C.epoch, since: C.next });
+    if (C.agent) q.set("agent", C.agent);
+    if (recheck) q.set("recheck", "1");
+    r = await api(`/api/agent?${q}`);
+  }
   catch { if (C.running) C.timer = setTimeout(chatPoll, 1000); return; }
-  if (r.epoch !== C.epoch || r.from !== C.next) {  // a new conversation (or this page just opened): rebuild it
-    C.epoch = r.epoch; C.next = 0; C.cur = null; C.msgId = null; C.streamed.clear(); C.tools.clear();
+  if (r.agents) C.agents = r.agents;
+  if (!C.agent && r.agent) { C.agent = r.agent; localStorage.setItem("mips.agent", r.agent); }
+  C.runningAgent = r.runningAgent || "";
+  if (r.epoch !== C.epoch || r.from !== C.next) {  // a new conversation (or switched agent): rebuild it
+    C.epoch = r.epoch; C.next = 0; C.cur = null; C.curText = ""; C.curId = null; C.msgId = null; C.streamed.clear(); C.tools.clear();
     $("chatLog").innerHTML = "";
     if (r.from !== 0) { C.loaded = false; return chatPoll(); }
   }
   C.available = r.available; C.loaded = true;
+  chatSyncPicker();
   if (!r.lines.length && C.next === 0 && !r.running) chatEmpty(r);
   else if ($("chatEmpty") && !r.available) chatEmpty(r);
   for (const line of r.lines) {
@@ -970,10 +1357,13 @@ window.showChat = showChat;
 async function chatSend() {
   const text = $("chatIn").value.trim();
   if (!text || C.running) return;
-  if (S.dirty && S.path) await save();  // so Claude reads what is in the editor
-  try { await post("/api/agent/send?file=" + encodeURIComponent(S.path || ""), text); }
+  if (S.dirty && S.path) await save();  // so the agent reads what is in the editor
+  const q = new URLSearchParams({ file: S.path || "" });
+  if (C.agent) q.set("agent", C.agent);
+  try { await post("/api/agent/send?" + q, text); }
   catch (e) { chatNote(e.message, true); return; }
   $("chatIn").value = "";
+  $("chatIn").style.height = "";
   chatSetRunning(true);
   chatPoll();
 }
@@ -986,8 +1376,10 @@ $("chatIn").addEventListener("input", () => {
 });
 $("chatStop").addEventListener("click", () => post("/api/agent/stop").catch(() => {}));
 $("chatNew").addEventListener("click", async () => {
-  if (C.running && !confirm("Claude is still working. Stop it and start a new chat?")) return;
-  await post("/api/agent/reset").catch(() => {});
+  const meta = agentMeta(C.agent);
+  if (C.running && !confirm(`${meta.name} is still working. Stop it and start a new chat?`)) return;
+  const q = C.agent ? "?agent=" + encodeURIComponent(C.agent) : "";
+  await post("/api/agent/reset" + q).catch(() => {});
   C.next = 0; chatPoll();
   $("chatIn").focus();
 });
@@ -1044,8 +1436,8 @@ function renderFileMenu() {
     '<div class="msep"></div>' +
     item("save", "Save", "Ctrl+S") +
     '<div class="msep"></div>' +
-    item("chat", "Chat with Claude Code", "") +
-    item("agent", "Connect Claude Code or Codex…", "");
+    item("chat", "AI Chat", "") +
+    item("agent", "Connect Coding Agents…", "");
 }
 $("btnFile").addEventListener("click", e => {
   e.stopPropagation();
@@ -1094,13 +1486,18 @@ async function openFolderPath(dir, file) {
 // Called by Titan.app after its Finder dialog: a folder path, and a file name in it (or null).
 window.mipsNativeOpen = (dir, file) => openFolderPath(dir, file || undefined);
 
-// Shows the one-line commands that register `titan mcp` with Claude Code and Codex.
+// Shows the commands/config snippets that register `titan mcp` with external coding agents.
 function showAgentSetup() {
   const exe = S.config?.exe || "titan";
   const q = exe.includes(" ") || exe.includes("\\") ? `"${exe}"` : exe;
   $("cmdClaude").textContent = `claude mcp add --scope user titan -- ${q} mcp`;
   $("cmdCodex").textContent = `codex mcp add titan -- ${q} mcp`;
   $("cmdCodexToml").textContent = `[mcp_servers.titan]\ncommand = ${JSON.stringify(exe)}\nargs = ["mcp"]`;
+  $("cmdAntigravity").textContent = `agy mcp add titan ${q} mcp`;
+  $("cmdGemini").textContent = `gemini mcp add -s user --trust titan ${q} mcp`;
+  $("cmdCopilot").textContent = JSON.stringify({ mcpServers: { titan: { type: "local", command: exe, args: ["mcp"], tools: ["*"] } } }, null, 2);
+  $("cmdCursor").textContent = JSON.stringify({ mcpServers: { titan: { command: exe, args: ["mcp"] } } }, null, 2);
+  $("cmdOpenCode").textContent = JSON.stringify({ mcp: { titan: { type: "local", command: [exe, "mcp"], enabled: true } } }, null, 2);
   $("agentDlg").classList.remove("hidden");
 }
 window.showAgentSetup = showAgentSetup;

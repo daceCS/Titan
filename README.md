@@ -123,7 +123,7 @@ The command line has no GUI; `titan gui` (below) provides the IDE, backstepping 
 - **Registers**, **Coproc 1** (float and double views) and **Coproc 0**; values that changed
   in the last step are highlighted.
 - **Run I/O**: program output, plus an input line for read syscalls.
-- **Claude Code chat** in the side bar: see [Coding agents](#coding-agents-claude-code-codex-mcp).
+- **AI Chat** in the side bar: see [Coding agents](#coding-agents-ai-chat-and-mcp).
 - Toolbar: Assemble (F3), Run (F5), Step (F7), Backstep (F8), Pause (F9), Reset (F12), run
   speed (max or 2 to 1000 instructions per second), program arguments, and the `sm`/`db` options.
 - **Backstep** undoes the last 2,000 instructions one at a time: registers, FPU, HI/LO, memory
@@ -163,14 +163,18 @@ is not available in the Windows build yet.
 
 `titan mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout,
 so coding agents can write, assemble, run and debug MIPS programs with the simulator. Register it
-once (in the app: **File ▸ Connect Claude Code or Codex…** or **Help** in the Mac menu bar shows
-these commands with the right path and Copy buttons):
+once (in the app: **File ▸ Connect Coding Agents…** or **Help** in the Mac menu bar shows
+these commands and config snippets with the right path and Copy buttons):
 
 ```bash
 # Claude Code
 claude mcp add --scope user titan -- /Applications/Titan.app/Contents/MacOS/titan-engine mcp
 # Codex
 codex mcp add titan -- /Applications/Titan.app/Contents/MacOS/titan-engine mcp
+# Antigravity CLI (Google)
+agy mcp add titan /Applications/Titan.app/Contents/MacOS/titan-engine mcp
+# Gemini CLI
+gemini mcp add -s user --trust titan /Applications/Titan.app/Contents/MacOS/titan-engine mcp
 ```
 
 or in `~/.codex/config.toml`:
@@ -209,7 +213,7 @@ src/disasm.*        disassembler for the Execute view
 src/gui.*           `titan gui`: local HTTP server and simulator session
 src/tools.*         backstep history and the tool engines (cache, BHT, statistics, memory map)
 src/mcp.*           `titan mcp`: the MCP server for coding agents
-src/agent.*         the IDE's Claude Code chat: runs `claude -p` and streams its output to the page
+src/agent.*         the IDE's AI chat: runs local coding agents and streams their output to the page
 src/gui/index.html  the IDE page (embedded at build time)
 app/                macOS app: window wrapper (Swift), Info.plist, icon generator
 examples/           sample programs copied into ~/Documents/Titan

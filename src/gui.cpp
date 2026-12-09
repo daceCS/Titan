@@ -995,10 +995,11 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
   }
   if (p == "/api/agent")
     return Response{200, "application/json",
-                    agent::poll(strtoull(req.q("epoch", "0").c_str(), nullptr, 10), strtoull(req.q("since", "0").c_str(), nullptr, 10))};
+                    agent::poll(req.q("agent"), strtoull(req.q("epoch", "0").c_str(), nullptr, 10),
+                                strtoull(req.q("since", "0").c_str(), nullptr, 10), req.q("recheck") == "1")};
   if (p == "/api/agent/send" && req.method == "POST") {
     if (req.client == "mcp") return err(403, "forbidden");
-    std::string e = agent::send(req.body, req.q("file"), exePath());
+    std::string e = agent::send(req.q("agent"), req.body, req.q("file"), exePath());
     return e.empty() ? Response{200, "application/json", "{\"ok\":true}"} : err(409, e);
   }
   if (p == "/api/agent/stop" && req.method == "POST") {
@@ -1006,7 +1007,7 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     return Response{200, "application/json", "{\"ok\":true}"};
   }
   if (p == "/api/agent/reset" && req.method == "POST") {
-    agent::reset();
+    agent::reset(req.q("agent"));
     return Response{200, "application/json", "{\"ok\":true}"};
   }
   if (p == "/api/listing") return Response{200, "application/json", s.listing()};
