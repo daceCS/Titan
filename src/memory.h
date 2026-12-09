@@ -42,8 +42,10 @@ constexpr uint32_t NUM_PAGES = 1u << (32 - PAGE_SHIFT);
 
 // The whole 4 GiB address space is one lazily committed anonymous mapping, so an
 // access is a single host load or store at base + address (untouched pages read
-// as zero, as before). On Windows the span is reserved and a vectored exception
-// handler commits 64 KiB chunks the first time they are touched (see lazyCommit). Decode caches are kept per 4 KiB page, only for pages that
+// as zero, as before). On Windows the span is only reserved; a vectored exception
+// handler commits 64 KiB chunks the first time a scalar load or store touches them
+// (see lazyCommit), and every other host access commits its range first (see
+// prepare). Decode caches are kept per 4 KiB page, only for pages that
 // have been executed; a store into such a page clears the decode of that word.
 class Memory {
  public:
@@ -55,6 +57,7 @@ class Memory {
       abort();
     }
     base_ = static_cast<uint8_t*>(p);
+    ready_ = static_cast<uint8_t*>(calloc(kChunks, 1));
     registerSpan(base_);
 #else
     void* p = mmap(nullptr, kSpan, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
@@ -72,6 +75,7 @@ class Memory {
 #ifdef _WIN32
     unregisterSpan(base_);
     VirtualFree(base_, 0, MEM_RELEASE);
+    free(ready_);
 #else
     munmap(base_, kSpan);
 #endif
@@ -80,7 +84,28 @@ class Memory {
   Memory& operator=(const Memory&) = delete;
 
   // Host pointer for a simulated address (valid for reads and writes of up to 8 bytes).
+  // Host code that reads or writes more than that through it (a library copy, a
+  // native kernel) must call prepare on the range first.
   inline uint8_t* host(uint32_t a) const { return base_ + a; }
+
+  // Makes [a, a + n) safe for any host code. Only needed on Windows: there a first
+  // touch of a chunk faults and lazyCommit resumes the faulting instruction with
+  // the thread context the exception dispatcher saved. That context has the integer
+  // and SSE registers but not the upper halves of AVX registers, which come back
+  // zeroed on some CPUs, so an AVX copy (the C library's memcpy uses one) stores
+  // zeros for half its data. Single loads and stores compiled into Titan use only
+  // integer and SSE registers and may still rely on lazyCommit.
+  inline void prepare(uint32_t a, uint64_t n) const {
+#ifdef _WIN32
+    if (n == 0) return;
+    const uint64_t last = std::min<uint64_t>(uint64_t{a} + n, kSpan) - 1;
+    for (uint64_t c = a >> kChunkShift; c <= last >> kChunkShift; c++)
+      if (!ready_[c]) commitChunk(static_cast<uint32_t>(c));
+#else
+    (void)a;
+    (void)n;
+#endif
+  }
 
   inline uint32_t r32(uint32_t a) const {
     uint32_t v;
@@ -121,6 +146,7 @@ class Memory {
 
   void writeBytes(uint32_t a, const void* src, size_t n) {
     if (n == 0) return;
+    prepare(a, n);
     memcpy(base_ + a, src, n);
     uint64_t end = static_cast<uint64_t>(a) + n;  // clear decodes page by page, and the page before
     if ((a >> PAGE_SHIFT) > 0) clearPage((a >> PAGE_SHIFT) - 1);
@@ -128,7 +154,10 @@ class Memory {
       clearPage(static_cast<uint32_t>(pg));
   }
 
-  void readBytes(uint32_t a, void* dst, size_t n) const { memcpy(dst, base_ + a, n); }
+  void readBytes(uint32_t a, void* dst, size_t n) const {
+    prepare(a, n);
+    memcpy(dst, base_ + a, n);
+  }
 
   std::string readCString(uint32_t a, size_t maxLen = 1u << 24) const {
     std::string s;
@@ -191,9 +220,21 @@ class Memory {
       if (spans_[i] == b) spans_[i] = nullptr;
     ReleaseSRWLockExclusive(&lock_);
   }
+  // Commits chunk c (zero-filled; committing a committed chunk changes nothing).
+  void commitChunk(uint32_t c) const {
+    const size_t off = size_t{c} << kChunkShift;
+    if (!VirtualAlloc(base_ + off, std::min<size_t>(size_t{1} << kChunkShift, kSpan - off), MEM_COMMIT, PAGE_READWRITE)) {
+      fprintf(stderr, "out of memory committing simulated memory (error %lu)\n", GetLastError());
+      abort();
+    }
+    ready_[c] = 1;
+  }
+  static constexpr uint32_t kChunkShift = 16;  // 64 KiB, as lazyCommit commits
+  uint8_t* ready_ = nullptr;  // per chunk: committed by commitChunk
 #endif
   // 4 GiB plus slack, so an access that starts near the top of the space stays mapped.
   static constexpr size_t kSpan = (size_t{1} << 32) + 65536;
+  static constexpr size_t kChunks = kSpan >> 16;
   uint8_t* base_;
   DecodedInst** dec_;
 };

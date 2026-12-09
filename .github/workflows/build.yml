@@ -66,6 +66,9 @@ jobs:
           echo "$out"
           [ "$out" = "65534" ]
 
+      - name: Simulated memory (first touches, many instances)
+        run: make build/mem_test && ./build/mem_test 2000
+
       - name: IDE server
         run: |
           ./build/titan.exe gui 8790 examples/hello.asm --no-open &

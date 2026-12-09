@@ -93,6 +93,10 @@ build:
 build/trace_test: tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
 	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
 
+# Simulated memory: many instances, first touches of every kind (see src/memory.h).
+build/mem_test: tests/mem_test.cpp src/memory.h | build
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/mem_test.cpp $(LDFLAGS)
+
 # The Target interface and the non-MIPS targets.
 build/pipe_test: tests/pipe_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
 	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/pipe_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
@@ -100,7 +104,8 @@ build/pipe_test: tests/pipe_test.cpp $(filter-out build/main.o build/gui.o build
 build/target_test: tests/target_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
 	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/target_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
 
-test: build/titan build/trace_test build/pipe_test $(if $(UCFLAGS),build/target_test)
+test: build/titan build/trace_test build/pipe_test build/mem_test $(if $(UCFLAGS),build/target_test)
+	./build/mem_test
 	./tests/run_tests.sh
 	./tests/fuse/check.sh
 	./tests/trace_check.sh
