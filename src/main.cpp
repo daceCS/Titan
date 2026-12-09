@@ -1,4 +1,4 @@
-// MIPS command line: a MARS-compatible "java -jar Mars.jar ..." replacement.
+// Titan command line: a MARS-compatible "java -jar Mars.jar ..." replacement.
 #include <sys/stat.h>
 
 #ifdef _WIN32
@@ -36,13 +36,13 @@ namespace {
 
 void usage() {
   fprintf(stderr,
-R"(MIPS - a MARS-compatible MIPS assembler and runtime simulator in C++
+R"(Titan - a MARS-compatible MIPS assembler, simulator and IDE in C++
 
-Usage: mips [options] program.asm [more.asm ...] [pa arg1 arg2 ...]
-       mips gui [port] [file.asm] [--no-open]   (MARS-style IDE in the browser)
-       mips mcp                                 (MCP server for Claude Code, Codex and
+Usage: titan [options] program.asm [more.asm ...] [pa arg1 arg2 ...]
+       titan gui [port] [file.asm] [--no-open]   (MARS-style IDE in the browser)
+       titan mcp                                 (MCP server for Claude Code, Codex and
                                                  other agents; uses the open IDE if any)
-       (on Windows, starting mips.exe with no arguments opens the IDE)
+       (on Windows, starting titan.exe with no arguments opens the IDE)
 
 Options (MARS spelling; a leading '-' is also accepted):
   a          assemble only, do not simulate
@@ -155,13 +155,18 @@ bool doDump(const DumpReq& d, CPU& cpu, const Program& prog) {
 
 #ifdef _WIN32
 // Started with no arguments (double-clicked in Explorer): open the IDE in the
-// browser, with %USERPROFILE%\Documents\MIPS as the workspace and an example
+// browser, with %USERPROFILE%\Documents\Titan as the workspace and an example
 // program in it the first time.
 int runWindowsApp() {
   const char* home = getenv("USERPROFILE");
   std::string dir = std::string(home ? home : ".") + "\\Documents";
   _mkdir(dir.c_str());
-  dir += "\\MIPS";
+  {  // Documents\Titan; an existing Documents\MIPS from before the rename is kept in use
+    struct stat st0;
+    std::string old = dir + "\\MIPS";
+    if (stat((dir + "\\Titan").c_str(), &st0) != 0 && stat(old.c_str(), &st0) == 0 && (st0.st_mode & S_IFDIR)) dir = old;
+    else dir += "\\Titan";
+  }
   _mkdir(dir.c_str());
   if (_chdir(dir.c_str()) != 0) {
     fprintf(stderr, "cannot open the workspace folder %s\n", dir.c_str());
@@ -175,8 +180,8 @@ int runWindowsApp() {
       fclose(f);
     }
   }
-  SetConsoleTitleA("MIPS");
-  printf("MIPS  (workspace: %s)\n", dir.c_str());
+  SetConsoleTitleA("Titan");
+  printf("Titan  (workspace: %s)\n", dir.c_str());
   return runGui(0, "hello.asm", true);
 }
 #endif
@@ -263,7 +268,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  if (banner) printf("MIPS 1.0  MARS-compatible MIPS simulator (C++)\n\n");
+  if (banner) printf("Titan 1.0  MARS-compatible MIPS simulator (C++)\n\n");
   if (files.empty()) {
     usage();
     return 1;

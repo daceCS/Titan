@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>MIPS</string>
-  <key>CFBundleDisplayName</key><string>MIPS</string>
-  <key>CFBundleIdentifier</key><string>local.mips.simulator</string>
-  <key>CFBundleExecutable</key><string>MIPS</string>
+  <key>CFBundleName</key><string>Titan</string>
+  <key>CFBundleDisplayName</key><string>Titan</string>
+  <key>CFBundleIdentifier</key><string>local.titan.ide</string>
+  <key>CFBundleExecutable</key><string>Titan</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.2</string>
@@ -13,7 +13,7 @@
   <key>LSMinimumSystemVersion</key><string>13.3</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSHumanReadableCopyright</key><string>MARS-compatible MIPS assembler and simulator</string>
+  <key>NSHumanReadableCopyright</key><string>Titan: a MARS-compatible MIPS assembler, simulator and IDE</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key><true/>

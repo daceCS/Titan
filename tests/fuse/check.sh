@@ -6,7 +6,7 @@
 # with and without delayed branching, and compares the output, the error, the
 # instruction count and the registers (including HI, LO, pc and the FPU).
 cd "$(dirname "$0")/../.." || exit 1
-BIN=${BIN:-./build/mips}  # BIN=... to check another build
+BIN=${BIN:-./build/titan}  # BIN=... to check another build
 REGS=()
 for r in t0 t1 t2 t3 t4 t5 t6 t7 t8 t9 s0 s1 s2 s3 s4 s5 s6 s7 hi lo pc; do REGS+=("\$$r"); done
 for i in $(seq 0 31); do REGS+=("\$f$i"); done

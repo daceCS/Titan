@@ -1,5 +1,5 @@
 // The IDE's chat panel: runs Claude Code in the background, one process per
-// message (`claude -p … --resume <session>`), with `mips mcp` as its only tools,
+// message (`claude -p … --resume <session>`), with `titan mcp` as its only tools,
 // pointed at this IDE window. The page polls the streamed output.
 #pragma once
 #include <cstdint>
@@ -7,7 +7,7 @@
 
 namespace agent {
 
-// The IDE's port, for the `mips mcp` server that Claude Code starts.
+// The IDE's port, for the `titan mcp` server that Claude Code starts.
 void setPort(int port);
 
 // JSON for the page: whether Claude Code was found, whether a reply is being

@@ -1,6 +1,6 @@
-// MIPS.app: a native window around the simulator's built-in IDE.
-// Starts the bundled `mips gui` server on a free local port, with the
-// workspace folder (~/Documents/MIPS, or the folder opened last) as its
+// Titan.app: a native window around the simulator's built-in IDE.
+// Starts the bundled `titan gui` server on a free local port, with the
+// workspace folder (~/Documents/Titan, or the folder opened last) as its
 // working directory, and shows the page in a WKWebView. File > Open File and
 // Open Folder use the Finder dialog and hand the choice to the page. The server
 // stops when the app quits.
@@ -14,8 +14,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   var server: Process?
   var terminating = false
   var port: UInt16 = 0
-  let workspace = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("Documents/MIPS", isDirectory: true)
+  // ~/Documents/Titan; an existing ~/Documents/MIPS from before the app was called Titan is kept in use.
+  let workspace: URL = {
+    let docs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let titan = docs.appendingPathComponent("Titan", isDirectory: true)
+    let old = docs.appendingPathComponent("MIPS", isDirectory: true)
+    var isDir: ObjCBool = false
+    if !FileManager.default.fileExists(atPath: titan.path),
+       FileManager.default.fileExists(atPath: old.path, isDirectory: &isDir), isDir.boolValue { return old }
+    return titan
+  }()
   // The folder shown in the Explorer; remembered between launches.
   var currentFolder: URL!
 
@@ -38,9 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
                       styleMask: [.titled, .closable, .miniaturizable, .resizable],
                       backing: .buffered, defer: false)
-    window.title = "MIPS"
+    window.title = "Titan"
     window.contentView = webView
-    window.setFrameAutosaveName("MIPSMainWindow")
+    window.setFrameAutosaveName("TitanMainWindow")
     window.center()
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
@@ -95,8 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   }
 
   func startServer() throws {
-    guard let bin = Bundle.main.url(forAuxiliaryExecutable: "mips-engine") else {
-      throw NSError(domain: "MIPS", code: 1, userInfo: [NSLocalizedDescriptionKey: "the mips binary is missing from the app bundle"])
+    guard let bin = Bundle.main.url(forAuxiliaryExecutable: "titan-engine") else {
+      throw NSError(domain: "Titan", code: 1, userInfo: [NSLocalizedDescriptionKey: "the titan binary is missing from the app bundle"])
     }
     port = freePort()
     let p = Process()
@@ -135,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
   func fail(_ message: String) {
     let a = NSAlert()
-    a.messageText = "MIPS"
+    a.messageText = "Titan"
     a.informativeText = message
     a.alertStyle = .critical
     a.runModal()
@@ -253,10 +261,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     let appItem = NSMenuItem()
     let appMenu = NSMenu()
-    appMenu.addItem(withTitle: "About MIPS", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    appMenu.addItem(withTitle: "About Titan", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
     appMenu.addItem(.separator())
-    appMenu.addItem(withTitle: "Hide MIPS", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-    appMenu.addItem(withTitle: "Quit MIPS", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appMenu.addItem(withTitle: "Hide Titan", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    appMenu.addItem(withTitle: "Quit Titan", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     appItem.submenu = appMenu
     main.addItem(appItem)
 

@@ -1,10 +1,10 @@
-// `mips gui`: a MARS-style IDE served to the browser from 127.0.0.1.
+// `titan gui`: a MARS-style IDE served to the browser from 127.0.0.1.
 #pragma once
 #include <string>
 
 int runGui(int port, const std::string& initialFile, bool openBrowser);
 
-// For `mips mcp`: the port of a running IDE (0 if none was recorded), and the
+// For `titan mcp`: the port of a running IDE (0 if none was recorded), and the
 // IDE's HTTP API called either in this process (own simulator) or over HTTP on
 // a running IDE. Both return the HTTP status (0: could not connect).
 int guiDiscoveredPort();

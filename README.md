@@ -1,27 +1,30 @@
-# MIPS
+# Titan
 
-A MARS-compatible MIPS assembler and runtime simulator written in C++, with a
+<p align="center"><img src="docs/titan.png" alt="Titan, the moon of Saturn" width="320"></p>
+
+Titan is a MARS-compatible MIPS assembler and runtime simulator written in C++, with a
 MARS-style IDE. It is a standalone macOS app, a Windows program, and a
-command-line tool.
+command-line tool. It is named after Titan, the largest moon of Saturn.
 
-**Website:** https://dacecs.github.io/PowerMIPS/ ·
-**Download:** [MIPS-macOS.zip](https://github.com/daceCS/PowerMIPS/releases/latest/download/MIPS-macOS.zip)
+**Website:** https://dacecs.github.io/Titan/ ·
+**Download:** [Titan-macOS.zip](https://github.com/daceCS/Titan/releases/latest/download/Titan-macOS.zip)
 (macOS 13.3+, Apple Silicon and Intel) ·
-[mips-windows.zip](https://github.com/daceCS/PowerMIPS/releases/latest/download/mips-windows.zip)
+[titan-windows.zip](https://github.com/daceCS/Titan/releases/latest/download/titan-windows.zip)
 (Windows 10 and 11, 64-bit)
 
-![The MIPS IDE with the Claude Code chat open beside the editor, registers and program output](docs/screenshot.png)
+![The Titan IDE with the Claude Code chat open beside the editor, registers and program output](docs/screenshot.png)
 
 ## The app
 
 ```bash
-make app        # builds build/MIPS.app
+make app        # builds build/Titan.app
 make install    # copies it to /Applications
 ```
 
-Open **MIPS.app**. It opens one window with the IDE: an editor, the Execute view,
-registers, memory, and Run I/O. Your programs live in `~/Documents/MIPS`. The folder
-is created the first time the app opens, with `hello.asm` as an example, and
+Open **Titan.app**. It opens one window with the IDE: an editor, the Execute view,
+registers, memory, and Run I/O. Your programs live in `~/Documents/Titan`. The folder
+is created the first time the app opens, with `hello.asm` as an example (if you already have a
+`~/Documents/MIPS` folder from before the app was renamed, Titan keeps using that one), and
 **File → Show Workspace in Finder** opens it. The IDE can open and save any `.asm`/`.s`
 file in that folder, including files in subfolders.
 
@@ -31,22 +34,22 @@ quit the app.
 
 ## Windows
 
-Unzip `mips-windows.zip` and double-click `mips.exe`. The IDE opens in your web
-browser, with `Documents\MIPS` as the workspace (it starts with `hello.asm`). Keep
+Unzip `titan-windows.zip` and double-click `titan.exe`. The IDE opens in your web
+browser, with `Documents\Titan` as the workspace (it starts with `hello.asm`). Keep
 the console window open while you work; close it to quit. Windows warns once
 that the program is unsigned: click **More info**, then **Run anyway**.
-`mips.exe` is also the command-line tool (`mips nc program.asm`, `mips h`).
+`titan.exe` is also the command-line tool (`titan nc program.asm`, `titan h`).
 
 To build it yourself, use an [MSYS2](https://www.msys2.org/) UCRT64 shell:
 
 ```bash
 pacman -S make vim mingw-w64-ucrt-x86_64-gcc
-make && make test        # build/mips.exe
+make && make test        # build/titan.exe
 ```
 
 GitHub Actions builds and tests it on every push
 ([.github/workflows/build.yml](.github/workflows/build.yml)) and attaches
-`mips-windows.zip` to each release.
+`titan-windows.zip` to each release.
 
 ## Build the command-line tool
 
@@ -54,7 +57,7 @@ Requires a C++17 compiler and `make`. Building the app also needs Swift (Xcode
 Command Line Tools).
 
 ```bash
-make            # builds build/mips
+make            # builds build/titan
 make test       # regression tests + fused/unfused equivalence check
 ```
 
@@ -64,12 +67,12 @@ The command line follows `java -jar Mars.jar`. Options use the MARS spelling, an
 leading `-` is also accepted.
 
 ```bash
-./build/mips nc sm program.asm                 # run, start at "main"
-./build/mips nc program.asm pa arg1 arg2       # program args in $a0/$a1
-./build/mips nc ic stats program.asm           # instruction count + MIPS rate
-./build/mips nc a dump .text HexText out.txt program.asm
-./build/mips nc program.asm '$t0' '$v0' dec    # print registers at exit ($hi $lo $pc too)
-./build/mips h                                 # all options
+./build/titan nc sm program.asm                 # run, start at "main"
+./build/titan nc program.asm pa arg1 arg2       # program args in $a0/$a1
+./build/titan nc ic stats program.asm           # instruction count + MIPS rate
+./build/titan nc a dump .text HexText out.txt program.asm
+./build/titan nc program.asm '$t0' '$v0' dec    # print registers at exit ($hi $lo $pc too)
+./build/titan h                                 # all options
 ```
 
 Supported:
@@ -100,16 +103,16 @@ Supported:
   Java does (`1.0E-4`, `0.30000000000000004`, …).
 * **MMIO**: keyboard/display registers at `0xffff0000`–`0xffff000c` work on the console.
 
-The command line has no GUI; `mips gui` (below) provides the IDE, backstepping and tools.
+The command line has no GUI; `titan gui` (below) provides the IDE, backstepping and tools.
 
 ## GUI
 
 ```bash
-./build/mips gui                       # opens http://127.0.0.1:8765 (or the next free port)
-./build/mips gui 9000 prog.asm --no-open
+./build/titan gui                       # opens http://127.0.0.1:8765 (or the next free port)
+./build/titan gui 9000 prog.asm --no-open
 ```
 
-`mips gui` starts a small web server on 127.0.0.1 only and serves a MARS-style IDE:
+`titan gui` starts a small web server on 127.0.0.1 only and serves a MARS-style IDE:
 
 - **Edit** tab: syntax-highlighted editor for any `.asm`/`.s` file in this folder, with
   New/Save (Ctrl/Cmd+S). Assembly errors are listed under Messages and marked in the gutter.
@@ -150,38 +153,38 @@ see what the simulator returned. **Stop** ends the current reply, and **+** star
 The chat needs [Claude Code](https://claude.com/claude-code) installed and signed in on this computer
 (`curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once). The IDE runs it in the
 background, one `claude -p` process per message (resumed for the next one), in the open folder, with only
-the `mips` tools below: it cannot run shell commands or touch files outside the simulator's workspace.
+the `titan` tools below: it cannot run shell commands or touch files outside the simulator's workspace.
 Unsaved edits to the open file are saved before each message so Claude sees them. It looks for `claude`
-on the PATH, in `~/.local/bin` and the other usual places (set `MIPS_CLAUDE` to point elsewhere). The chat
+on the PATH, in `~/.local/bin` and the other usual places (set `TITAN_CLAUDE` to point elsewhere). The chat
 is not available in the Windows build yet.
 
 ### Other agents and apps (MCP)
 
-`mips mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout,
+`titan mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout,
 so coding agents can write, assemble, run and debug MIPS programs with the simulator. Register it
 once (in the app: **File ▸ Connect Claude Code or Codex…** or **Help** in the Mac menu bar shows
 these commands with the right path and Copy buttons):
 
 ```bash
 # Claude Code
-claude mcp add --scope user mips -- /Applications/MIPS.app/Contents/MacOS/mips-engine mcp
+claude mcp add --scope user titan -- /Applications/Titan.app/Contents/MacOS/titan-engine mcp
 # Codex
-codex mcp add mips -- /Applications/MIPS.app/Contents/MacOS/mips-engine mcp
+codex mcp add titan -- /Applications/Titan.app/Contents/MacOS/titan-engine mcp
 ```
 
 or in `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.mips]
-command = "/Applications/MIPS.app/Contents/MacOS/mips-engine"
+[mcp_servers.titan]
+command = "/Applications/Titan.app/Contents/MacOS/titan-engine"
 args = ["mcp"]
 ```
 
-With the command-line build use the path of `build/mips` (on Windows, `mips.exe`) instead.
+With the command-line build use the path of `build/titan` (on Windows, `titan.exe`) instead.
 
-**If the IDE is open** (the app or `mips gui`), the agent works in that window: you see the files
+**If the IDE is open** (the app or `titan gui`), the agent works in that window: you see the files
 it writes, its breakpoints, the line it stopped on and the registers it changed, and the status bar
-says what it did last. The IDE records its port in `~/.mips/gui.json` for this. **Otherwise** the
+says what it did last. The IDE records its port in `~/.titan/gui.json` for this. **Otherwise** the
 server runs a simulator of its own in the agent's working folder.
 
 Tools: `get_workspace`, `read_file`, `write_file`, `open_folder`, `assemble`, `run` (with input and
@@ -202,13 +205,13 @@ src/syscalls.*      MARS syscall services, java.util.Random, MMIO console
 src/assembler.*     two-pass assembler: lexer, directives, macros, pseudo-ops
 src/main.cpp        MARS-style command line
 src/disasm.*        disassembler for the Execute view
-src/gui.*           `mips gui`: local HTTP server and simulator session
+src/gui.*           `titan gui`: local HTTP server and simulator session
 src/tools.*         backstep history and the tool engines (cache, BHT, statistics, memory map)
-src/mcp.*           `mips mcp`: the MCP server for coding agents
+src/mcp.*           `titan mcp`: the MCP server for coding agents
 src/agent.*         the IDE's Claude Code chat: runs `claude -p` and streams its output to the page
 src/gui/index.html  the IDE page (embedded at build time)
 app/                macOS app: window wrapper (Swift), Info.plist, icon generator
-examples/           sample programs copied into ~/Documents/MIPS
+examples/           sample programs copied into ~/Documents/Titan
 tests/              regression programs with expected output (make test)
 ```
 

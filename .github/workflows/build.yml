@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write  # to attach mips-windows.zip to a release when a v* tag is pushed
+  contents: write  # to attach titan-windows.zip to a release when a v* tag is pushed
 
 jobs:
   windows:
@@ -26,8 +26,8 @@ jobs:
           install: make vim zip
           pacboy: gcc:p
 
-      - name: Build mips.exe
-        run: make -j4 && ls -la build/mips.exe && ldd build/mips.exe
+      - name: Build titan.exe
+        run: make -j4 && ls -la build/titan.exe && ldd build/titan.exe
 
       - name: Regression tests
         run: ./tests/run_tests.sh
@@ -59,16 +59,16 @@ jobs:
                   li   $v0, 10
                   syscall
           EOF
-          out=$(./build/mips.exe nc /tmp/big.asm)
+          out=$(./build/titan.exe nc /tmp/big.asm)
           echo "$out"
           [ "$out" = "65534" ]
 
       - name: IDE server
         run: |
-          ./build/mips.exe gui 8790 examples/hello.asm --no-open &
+          ./build/titan.exe gui 8790 examples/hello.asm --no-open &
           for i in $(seq 1 50); do curl -sf http://127.0.0.1:8790/api/config && break; sleep 0.2; done
           echo
-          curl -sf http://127.0.0.1:8790/ | grep -q '<title>MIPS</title>'
+          curl -sf http://127.0.0.1:8790/ | grep -q '<title>Titan</title>'
           curl -sf -X POST --data-binary @examples/hello.asm 'http://127.0.0.1:8790/api/assemble?path=hello.asm&sm=1' | tee /tmp/asm.json
           grep -q '"ok":true' /tmp/asm.json
           curl -sf -X POST 'http://127.0.0.1:8790/api/run?speed=0'
@@ -76,55 +76,55 @@ jobs:
           sleep 1
           curl -sf 'http://127.0.0.1:8790/api/state?con=0' | tee /tmp/state.json
           grep -q '0 1 1 2 3 5 8 13 21 34' /tmp/state.json
-          taskkill //F //IM mips.exe || true
+          taskkill //F //IM titan.exe || true
 
       - name: Double-click start (no arguments)
         run: |
-          ./build/mips.exe > /tmp/app.log 2>&1 &
+          ./build/titan.exe > /tmp/app.log 2>&1 &
           for i in $(seq 1 50); do curl -sf http://127.0.0.1:8765/api/files && break; sleep 0.2; done | tee /tmp/files.json
           echo
           cat /tmp/app.log
           grep -q 'hello.asm' /tmp/files.json
-          ls "$(cygpath "$USERPROFILE")/Documents/MIPS/hello.asm"
-          taskkill //F //IM mips.exe || true
+          ls "$(cygpath "$USERPROFILE")/Documents/Titan/hello.asm"
+          taskkill //F //IM titan.exe || true
 
       - name: Package
         run: |
           mkdir -p dist
-          cp build/mips.exe dist/
+          cp build/titan.exe dist/
           mkdir -p dist/examples && cp examples/*.asm dist/examples/
           cat > dist/README.txt <<'EOF'
-          MIPS - a fast, MARS-compatible MIPS assembler, simulator and IDE
+          Titan - a fast, MARS-compatible MIPS assembler, simulator and IDE
 
-          Double-click mips.exe to open the IDE in your web browser. Your programs
-          are kept in Documents\MIPS, which starts with an example, hello.asm.
-          Keep the MIPS console window open while you work; close it to quit.
+          Double-click titan.exe to open the IDE in your web browser. Your programs
+          are kept in Documents\Titan, which starts with an example, hello.asm.
+          Keep the Titan console window open while you work; close it to quit.
 
           The examples folder has demos for the Tools menu (bitmap.asm, cache.asm,
-          echo.asm, keypad.asm): copy them into Documents\MIPS to open them.
+          echo.asm, keypad.asm): copy them into Documents\Titan to open them.
 
           Windows may warn that the app is from an unknown publisher: click
           "More info", then "Run anyway".
 
-          From a terminal:   mips nc program.asm      run a program
-                             mips h                   all options
+          From a terminal:   titan nc program.asm      run a program
+                             titan h                   all options
 
-          https://github.com/daceCS/PowerMIPS
+          https://github.com/daceCS/Titan
           EOF
           sed -i 's/$/\r/' dist/README.txt
-          cd dist && zip -9 -r ../mips-windows.zip mips.exe README.txt examples
+          cd dist && zip -9 -r ../titan-windows.zip titan.exe README.txt examples
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mips-windows
-          path: mips-windows.zip
+          name: titan-windows
+          path: titan-windows.zip
 
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" mips-windows.zip --clobber --repo "${{ github.repository }}"
+        run: gh release upload "${{ github.ref_name }}" titan-windows.zip --clobber --repo "${{ github.repository }}"
 
   macos:
     runs-on: macos-latest

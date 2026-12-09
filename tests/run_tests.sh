@@ -5,7 +5,7 @@
 #   NAME.in    stdin for the program
 #   NAME.code  expected exit code (default 0)
 cd "$(dirname "$0")/.." || exit 1
-BIN=./build/mips
+BIN=./build/titan
 pass=0
 fail=0
 for asm in tests/cases/*.asm; do

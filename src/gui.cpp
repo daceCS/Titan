@@ -1018,14 +1018,14 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
   return err(404, "not found");
 }
 
-// Where a running IDE says which port it is on, for `mips mcp` to find it.
+// Where a running IDE says which port it is on, for `titan mcp` to find it.
 std::filesystem::path discoveryFile() {
   const char* home = getenv("HOME");
 #ifdef _WIN32
   if (!home) home = getenv("USERPROFILE");
 #endif
   if (!home) return {};
-  return pathFromUtf8(home) / ".mips" / "gui.json";
+  return pathFromUtf8(home) / ".titan" / "gui.json";
 }
 
 void writeDiscovery(int port) {
@@ -1153,9 +1153,9 @@ int runGui(int port, const std::string& initialFile, bool openBrowser) {
   agent::installCleanup();
   std::string url = "http://127.0.0.1:" + std::to_string(port) + "/";
 #ifdef _WIN32
-  printf("MIPS is running at %s\nKeep this window open while you use it; close it to quit.\n", url.c_str());
+  printf("Titan is running at %s\nKeep this window open while you use it; close it to quit.\n", url.c_str());
 #else
-  printf("MIPS GUI running at %s  (Ctrl+C to quit)\n", url.c_str());
+  printf("Titan IDE running at %s  (Ctrl+C to quit)\n", url.c_str());
 #endif
   fflush(stdout);
   if (openBrowser) {

@@ -1,7 +1,7 @@
-// `mips mcp`: a Model Context Protocol server on stdin/stdout, so coding agents
+// `titan mcp`: a Model Context Protocol server on stdin/stdout, so coding agents
 // such as Claude Code and Codex can write, assemble, run and debug MIPS programs.
 //
-// If the MIPS IDE is open (it records its port in ~/.mips/gui.json), every tool
+// If the Titan IDE is open (it records its port in ~/.titan/gui.json), every tool
 // call goes to that window's simulator, and the IDE shows what the agent does.
 // Otherwise the server runs its own simulator in the current folder. Either way
 // the tools use the IDE's HTTP API, so there is one implementation of each action.
@@ -278,7 +278,7 @@ class Api {
       code = guiApiRemote(port_, method, target, body, out);
       if (code == 0) {  // the IDE was closed: carry on with our own simulator
         port_ = 0;
-        notice_ = "The MIPS app is no longer reachable, so this session switched to its own simulator "
+        notice_ = "The Titan app is no longer reachable, so this session switched to its own simulator "
                   "(assemble the program again).";
       }
     }
@@ -296,7 +296,7 @@ class Api {
     if (tried_) return;
     tried_ = true;
     // The IDE's chat panel names its own window; otherwise use the IDE opened last.
-    const char* env = getenv("MIPS_GUI_PORT");
+    const char* env = getenv("TITAN_GUI_PORT");
     int p = env && atoi(env) > 0 ? atoi(env) : guiDiscoveredPort();
     std::string out;
     if (p > 0 && guiApiRemote(p, "GET", "/api/config", "", out) == 200) port_ = p;
@@ -653,14 +653,14 @@ J tool(const char* name, const char* title, const char* desc, J inputSchema, boo
 J Tools::list() {
   J tools = J::arr();
   tools.push(tool("get_workspace", "Workspace",
-                  "The folder the simulator works in, its .asm/.s files, whether the MIPS app window is connected, "
+                  "The folder the simulator works in, its .asm/.s files, whether the Titan app window is connected, "
                   "and the status of the loaded program.",
                   schema({}), true));
   tools.push(tool("read_file", "Read file", "Read a .asm or .s file from the workspace (path relative to it).",
                   schema({{"path", R"J({"type":"string","description":"Path relative to the workspace, e.g. lab1/sum.asm"})J"}}, {"path"}), true));
   tools.push(tool("write_file", "Write file",
                   "Create or overwrite a .asm or .s file in the workspace. Missing folders are created. "
-                  "If the MIPS app is open, it shows the file.",
+                  "If the Titan app is open, it shows the file.",
                   schema({{"path", R"J({"type":"string","description":"Path relative to the workspace; must end in .asm or .s"})J"},
                           {"content", R"J({"type":"string","description":"The whole file"})J"}}, {"path", "content"}), false));
   tools.push(tool("open_folder", "Open folder", "Make another folder (absolute path) the workspace.",
@@ -718,7 +718,7 @@ J Tools::call(const std::string& name, const J& args) {
     out.set("loaded_program", J::str(st["path"].s));
     out.set("status", J::str(statusWord(st["status"].s)));
     if (api_.mode() != "app")
-      out.set("note", J::str("The MIPS app is not open, so this runs a simulator of its own in the folder above. "
+      out.set("note", J::str("The Titan app is not open, so this runs a simulator of its own in the folder above. "
                              "Open the app first to watch the work there."));
     return out;
   }
@@ -807,7 +807,7 @@ const char* kInstructions =
     "Tools for a MARS-compatible MIPS32 assembler and simulator. Typical flow: write_file (or read_file) -> "
     "assemble -> run, or set_breakpoints / step to debug, with get_state and read_memory to inspect. Programs use "
     "MARS syscalls ($v0 = 1 print int, 4 print string, 5 read int, 8 read string, 10 exit, ...). "
-    "If the MIPS app is open, every action shows there live; get_workspace says which folder is in use.";
+    "If the Titan app is open, every action shows there live; get_workspace says which folder is in use.";
 
 }  // namespace
 
@@ -834,8 +834,8 @@ int runMcp() {
       caps.set("tools", J::obj());
       r.set("capabilities", caps);
       J info = J::obj();
-      info.set("name", J::str("mips"));
-      info.set("title", J::str("MIPS simulator"));
+      info.set("name", J::str("titan"));
+      info.set("title", J::str("Titan MIPS simulator"));
       info.set("version", J::str("1.2"));
       r.set("serverInfo", info);
       r.set("instructions", J::str(kInstructions));

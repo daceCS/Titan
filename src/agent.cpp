@@ -59,7 +59,7 @@ bool stopping = false;      // Stop was pressed during this reply
 std::string findClaude() {
   namespace fs = std::filesystem;
   std::vector<std::string> c;
-  if (const char* e = getenv("MIPS_CLAUDE")) c.push_back(e);
+  if (const char* e = getenv("TITAN_CLAUDE")) c.push_back(e);
   if (const char* path = getenv("PATH")) {
     std::string p = path;
     size_t a = 0;
@@ -205,12 +205,12 @@ std::string send(const std::string& text, const std::string& file, const std::st
   const std::string& bin = claude();
   if (bin.empty()) return "Claude Code was not found. Install it, then try again.";
 
-  std::string mcp = "{\"mcpServers\":{\"mips\":{\"command\":" + jsonStr(exe) + ",\"args\":[\"mcp\"],\"env\":{\"MIPS_GUI_PORT\":" +
+  std::string mcp = "{\"mcpServers\":{\"titan\":{\"command\":" + jsonStr(exe) + ",\"args\":[\"mcp\"],\"env\":{\"TITAN_GUI_PORT\":" +
                     jsonStr(std::to_string(port)) + "}}}}";
   std::string sys =
-      "You are running inside the chat panel of the MIPS IDE, a MARS-compatible MIPS assembler and simulator. "
+      "You are running inside the chat panel of Titan, a MARS-compatible MIPS assembler, simulator and IDE. "
       "The user sees the IDE beside this chat: the editor, the Execute view (text segment and data memory), the "
-      "registers and the Run I/O console. Your tools are the mips tools, and they act on this IDE window: files "
+      "registers and the Run I/O console. Your tools are the titan tools, and they act on this IDE window: files "
       "you write open in its editor, and when you assemble, run, step or set breakpoints the user watches it "
       "happen. Use them to write, run and debug MIPS assembly in the open folder. Keep replies short and plain; "
       "the user can see the code and the simulator, so don't paste whole programs into the chat unless asked.";
@@ -218,7 +218,7 @@ std::string send(const std::string& text, const std::string& file, const std::st
 
   std::vector<std::string> args = {bin, "-p", "--output-format", "stream-json", "--verbose",
                                    "--include-partial-messages", "--tools", "", "--strict-mcp-config",
-                                   "--mcp-config", mcp, "--allowedTools", "mcp__mips", "--append-system-prompt", sys};
+                                   "--mcp-config", mcp, "--allowedTools", "mcp__titan", "--append-system-prompt", sys};
   if (!sessionId.empty()) { args.push_back("--resume"); args.push_back(sessionId); }
   std::vector<char*> argv;
   for (auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));

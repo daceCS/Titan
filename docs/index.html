@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MIPS: a fast, MARS-compatible MIPS simulator for Mac and Windows</title>
-<meta name="description" content="A MARS-compatible MIPS assembler, simulator and IDE for macOS and Windows. About 100 times faster than MARS, no Java needed, and a 1.7 GiB heap.">
+<title>Titan: a fast, MARS-compatible MIPS simulator for Mac and Windows</title>
+<meta name="description" content="Titan is a MARS-compatible MIPS assembler, simulator and IDE for macOS and Windows. About 100 times faster than MARS, no Java needed, and a 1.7 GiB heap.">
 <link rel="icon" href="icon.png">
 <style>
 :root {
@@ -88,7 +88,12 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 .tour .pic img { display: block; width: 100%; height: auto; }
 .tour figcaption h3 { margin: 0 0 8px; font-size: 20px; }
 .tour figcaption p { margin: 0; color: var(--muted); }
+.name { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 40px; align-items: center; }
+.name img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.name h2 { margin-bottom: 12px; }
+.name p { color: var(--muted); margin: 0 0 12px; }
 @media (max-width: 820px) {
+  .name { grid-template-columns: 1fr; gap: 20px; }
   .tour figure, .tour figure:nth-child(even) { grid-template-columns: 1fr; gap: 16px; }
   .tour figure:nth-child(even) .pic { order: 0; }
   .hero h1 { font-size: 38px; }
@@ -101,7 +106,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 
 <div class="wrap">
   <nav>
-    <a class="brand" href="#"><img src="icon.png" alt=""> MIPS</a>
+    <a class="brand" href="#"><img src="icon.png" alt=""> Titan</a>
     <div class="links">
       <a href="#speed">Speed</a>
       <a href="#features">Features</a>
@@ -113,8 +118,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   </nav>
 
   <header class="hero">
-    <img class="logo" src="icon.png" alt="MIPS app icon">
-    <h1>A fast MIPS simulator for Mac and Windows</h1>
+    <img class="logo" src="icon.png" alt="Titan app icon">
+    <h1>Titan: a fast MIPS simulator for Mac and Windows</h1>
     <p class="lead">A MARS-compatible assembler, simulator and IDE. It runs your MARS programs about
       100&times; faster, with no Java to install.</p>
     <div class="buttons">
@@ -123,19 +128,34 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <a class="btn repo-link" href="#">View source</a>
     </div>
     <div class="req">macOS 13.3+ (Apple Silicon and Intel) &middot; Windows 10 and 11 (64-bit) &middot; under 1&nbsp;MB</div>
-    <div class="shot"><img src="screenshot.png" alt="The MIPS IDE with the Claude Code chat open: Claude has run a Fibonacci program and explains its loop beside the editor, registers and program output" width="1600" height="1000"></div>
+    <div class="shot"><img src="screenshot.png" alt="The Titan IDE with the Claude Code chat open: Claude has run a Fibonacci program and explains its loop beside the editor, registers and program output" width="1600" height="1000"></div>
   </header>
+
+  <section id="name">
+    <div class="name">
+      <img src="titan.png" loading="lazy" width="1000" height="1000"
+        alt="An illustration of Titan, the largest moon of Saturn: an orange, hazy globe lit from one side">
+      <div>
+        <h2>Why Titan?</h2>
+        <p>Titan is the largest moon of Saturn, wrapped in a thick orange haze that hides its surface.
+          It is the only moon in the solar system with a dense atmosphere of its own.</p>
+        <p>This project carries its name: a MARS-compatible MIPS assembler, simulator and IDE that runs
+          your programs about 100&times; faster and puts a coding agent next to your code.</p>
+        <p class="note">The picture is an illustration, not a photograph.</p>
+      </div>
+    </div>
+  </section>
 
   <section id="speed">
     <h2>Speed</h2>
-    <p class="sub">MIPS pre-decodes your program and runs it in a tight native interpreter, so programs
+    <p class="sub">Titan pre-decodes your program and runs it in a tight native interpreter, so programs
       that take minutes in MARS finish in seconds.</p>
     <div class="stats">
       <div class="stat"><div class="num">~400M</div><div class="lbl">MIPS instructions per second on an ordinary program (Apple M5)</div></div>
       <div class="stat"><div class="num">~100&times;</div><div class="lbl">faster than MARS, which runs a few million instructions per second</div></div>
       <div class="stat"><div class="num">1.7 GiB</div><div class="lbl">of heap for <code>sbrk</code>, where MARS stops at 4 MiB</div></div>
     </div>
-    <p class="note">The MIPS figure was measured on a loop of loads, stores, ALU operations and branches
+    <p class="note">The Titan figure was measured on a loop of loads, stores, ALU operations and branches
       (359 million instructions in 0.9 s). The MARS figure is a typical rate, not measured on the same machine.</p>
   </section>
 
@@ -187,9 +207,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 
   <section id="mars">
     <h2>Compared with MARS</h2>
-    <p class="sub">MIPS covers what most courses use, including backstepping and MARS's teaching tools.</p>
+    <p class="sub">Titan covers what most courses use, including backstepping and MARS's teaching tools.</p>
     <table>
-      <tr><th></th><th>MARS</th><th>MIPS</th></tr>
+      <tr><th></th><th>MARS</th><th>Titan</th></tr>
       <tr><td>Speed</td><td>a few million instructions/s</td><td class="yes">~400 million instructions/s</td></tr>
       <tr><td>Data memory</td><td>4 MiB</td><td class="yes">~1.7 GiB heap</td></tr>
       <tr><td>Needs Java</td><td>Yes</td><td class="yes">No, native on macOS and Windows</td></tr>
@@ -210,25 +230,25 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div>
         <h3>macOS</h3>
         <ol class="steps">
-          <li><a class="dl-app" href="#">Download <code>MIPS-macOS.zip</code></a> and open it.</li>
-          <li>Move <b>MIPS.app</b> to your Applications folder.</li>
-          <li>The first time, <b>right-click MIPS.app and choose Open</b>, then Open again. The app isn't
+          <li><a class="dl-app" href="#">Download <code>Titan-macOS.zip</code></a> and open it.</li>
+          <li>Move <b>Titan.app</b> to your Applications folder.</li>
+          <li>The first time, <b>right-click Titan.app and choose Open</b>, then Open again. The app isn't
             notarized by Apple, so a normal double-click is blocked once. You can also go to System Settings
             &rarr; Privacy &amp; Security and click <b>Open Anyway</b>.</li>
-          <li>Your programs live in <code>~/Documents/MIPS</code>, which starts with an example,
+          <li>Your programs live in <code>~/Documents/Titan</code>, which starts with an example,
             <code>hello.asm</code>. <b>File &rarr; Show Workspace in Finder</b> opens it.</li>
         </ol>
       </div>
       <div id="windows">
         <h3>Windows</h3>
         <ol class="steps">
-          <li><a class="dl-win" href="#">Download <code>mips-windows.zip</code></a>, right-click it and choose
+          <li><a class="dl-win" href="#">Download <code>titan-windows.zip</code></a>, right-click it and choose
             <b>Extract All</b>.</li>
-          <li>Double-click <b>mips.exe</b>. If Windows says it protected your PC, click <b>More info</b>, then
+          <li>Double-click <b>titan.exe</b>. If Windows says it protected your PC, click <b>More info</b>, then
             <b>Run anyway</b>. The app isn't signed, so Windows warns once.</li>
-          <li>The IDE opens in your web browser. Keep the small MIPS console window open while you work, and close
+          <li>The IDE opens in your web browser. Keep the small Titan console window open while you work, and close
             it to quit.</li>
-          <li>Your programs live in <code>Documents\MIPS</code>, which starts with <code>hello.asm</code>.</li>
+          <li>Your programs live in <code>Documents\Titan</code>, which starts with <code>hello.asm</code>.</li>
         </ol>
       </div>
     </div>
@@ -236,17 +256,17 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div id="cli">
         <h3>The command-line tool</h3>
         <p style="margin-top:0;color:var(--muted)">Uses the MARS option names.
-          <a class="dl-cli-file" href="#">Download <code>mips</code></a>, then:</p>
+          <a class="dl-cli-file" href="#">Download <code>titan</code></a>, then:</p>
 <pre><span class="c"># make it runnable and clear the download flag</span>
-chmod +x mips &amp;&amp; xattr -d com.apple.quarantine mips
+chmod +x titan &amp;&amp; xattr -d com.apple.quarantine titan
 
-./mips nc program.asm            <span class="c"># run</span>
-./mips nc program.asm pa a b     <span class="c"># program arguments</span>
-./mips nc ic stats program.asm   <span class="c"># instruction count + speed</span>
-./mips gui                       <span class="c"># IDE in your browser</span>
-./mips h                         <span class="c"># all options</span></pre>
-        <p class="note">On Windows, <code>mips.exe</code> from the zip is the same tool:
-          <code>mips nc program.asm</code> in PowerShell or Command Prompt.</p>
+./titan nc program.asm           <span class="c"># run</span>
+./titan nc program.asm pa a b    <span class="c"># program arguments</span>
+./titan nc ic stats program.asm  <span class="c"># instruction count + speed</span>
+./titan gui                      <span class="c"># IDE in your browser</span>
+./titan h                        <span class="c"># all options</span></pre>
+        <p class="note">On Windows, <code>titan.exe</code> from the zip is the same tool:
+          <code>titan nc program.asm</code> in PowerShell or Command Prompt.</p>
       </div>
     </div>
   </section>
@@ -258,16 +278,16 @@ chmod +x mips &amp;&amp; xattr -d com.apple.quarantine mips
       <a href="https://www.msys2.org/">MSYS2</a> UCRT64 shell with <code>gcc</code>, <code>make</code> and
       <code>vim</code> (for <code>xxd</code>) installed. There are no other dependencies.</p>
 <pre>git clone <span class="clone-url">https://github.com/OWNER/REPO.git</span> &amp;&amp; cd <span class="clone-dir">REPO</span>
-make            <span class="c"># command-line tool: build/mips</span>
+make            <span class="c"># command-line tool: build/titan</span>
 make test       <span class="c"># regression tests</span>
-make app        <span class="c"># build/MIPS.app</span>
+make app        <span class="c"># build/Titan.app</span>
 make install    <span class="c"># copy it to /Applications</span></pre>
   </section>
 </div>
 
 <footer>
   <div class="wrap">
-    <div>MIPS is a clean reimplementation of MARS's behaviour and contains no MARS code.
+    <div>Titan is a clean reimplementation of MARS's behaviour and contains no MARS code.
       MARS was written by Pete Sanderson and Kenneth Vollmar.</div>
     <div><a class="repo-link" href="#">Source on GitHub</a></div>
   </div>
@@ -283,9 +303,9 @@ make install    <span class="c"># copy it to /Applications</span></pre>
   var dl = base + "/releases/latest/download/";
   function set(sel, href) { document.querySelectorAll(sel).forEach(function (a) { a.href = href; }); }
   set(".repo-link", base);
-  set(".dl-app", dl + "MIPS-macOS.zip");
-  set(".dl-cli-file", dl + "mips");
-  set(".dl-win", dl + "mips-windows.zip");
+  set(".dl-app", dl + "Titan-macOS.zip");
+  set(".dl-cli-file", dl + "titan");
+  set(".dl-win", dl + "titan-windows.zip");
   document.querySelectorAll(".clone-url").forEach(function (e) { e.textContent = base + ".git"; });
   document.querySelectorAll(".clone-dir").forEach(function (e) { e.textContent = repo; });
 })();

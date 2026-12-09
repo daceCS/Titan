@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>MIPS</title>
+<title>Titan</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 /* VS Code Dark+ / Light+ inspired theme */
@@ -372,7 +372,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 </head>
 <body>
 <header>
-  <span class="brand"><svg viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="2" fill="#007acc"/><path d="M4 11.5V4.5l4 4 4-4v7" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>MIPS</span>
+  <span class="brand"><svg viewBox="0 0 16 16"><defs><radialGradient id="tg" cx="35%" cy="32%" r="75%"><stop offset="0" stop-color="#f6b45a"/><stop offset=".55" stop-color="#c47a28"/><stop offset="1" stop-color="#4a2a0c"/></radialGradient></defs><circle cx="8" cy="8" r="7" fill="url(#tg)"/></svg>Titan</span>
   <span class="menuwrap"><button id="btnFile" title="New, open and save files">File ▾</button><div class="menu" id="fileMenu"></div></span>
   <button id="btnSave" title="Save (Ctrl/Cmd+S)">Save</button>
   <span class="sep"></span>
@@ -509,7 +509,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
     <div class="cmd"><pre id="cmdCodex"></pre><button data-copy="cmdCodex">Copy</button></div>
     <p>Or add it to <code>~/.codex/config.toml</code> yourself:</p>
     <div class="cmd"><pre id="cmdCodexToml"></pre><button data-copy="cmdCodexToml">Copy</button></div>
-    <p>Other MCP apps: run <code>mips mcp</code> (this program with the argument <code>mcp</code>) as a stdio server.</p>
+    <p>Other MCP apps: run <code>titan mcp</code> (this program with the argument <code>mcp</code>) as a stdio server.</p>
     <div class="foot"><button class="primary" id="agentClose">Done</button></div>
   </div>
 </div>
@@ -630,7 +630,7 @@ function gotoLine(line) {
 
 function updateFileLabel() {
   $("fileLabel").textContent = (S.path || "untitled.asm") + (S.dirty ? " •" : "");
-  document.title = (S.dirty ? "• " : "") + (S.path || "untitled.asm") + " — MIPS";
+  document.title = (S.dirty ? "• " : "") + (S.path || "untitled.asm") + " — Titan";
   // redraw the Explorer only when the open file or its unsaved dot changes
   if (X.shown !== S.path + "|" + S.dirty) { X.shown = S.path + "|" + S.dirty; renderExplorer(); }
 }
@@ -641,7 +641,7 @@ const X = { files: [], open: new Set(JSON.parse(localStorage.getItem("mips.explo
             creating: null, err: "", sectionOpen: true };
 const dirOf = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
 const ICON_CHEVRON = `<svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>`;
-const STARTER = ".data\nmsg: .asciiz \"Hello, MIPS!\\n\"\n\n.text\nmain:\n\tli $v0, 4\n\tla $a0, msg\n\tsyscall\n\n\tli $v0, 10\n\tsyscall\n";
+const STARTER = ".data\nmsg: .asciiz \"Hello, Titan!\\n\"\n\n.text\nmain:\n\tli $v0, 4\n\tla $a0, msg\n\tsyscall\n\n\tli $v0, 10\n\tsyscall\n";
 
 async function loadFileList(select) {
   X.files = await api("/api/files");
@@ -779,7 +779,7 @@ $("xsection").addEventListener("click", () => {
   $("xsecTw").firstChild.style.transform = X.sectionOpen ? "rotate(90deg)" : "";
 });
 
-/* ---------- Claude Code chat (side bar): the server runs `claude -p` with the mips tools, the page polls its output ---------- */
+/* ---------- Claude Code chat (side bar): the server runs `claude -p` with the titan tools, the page polls its output ---------- */
 const C = { epoch: 0, next: 0, running: false, available: null, timer: null, loaded: false,
   cur: null, curText: "", msgId: null, streamed: new Set(), tools: new Map(), gotResult: false };
 const TOOL_LABEL = { write_file: "Wrote", read_file: "Read", assemble: "Assembled", run: "Ran the program", step: "Stepped",
@@ -864,7 +864,7 @@ $("chatLog").addEventListener("click", e => {
 });
 
 function chatToolLine(b) {
-  const name = b.name.replace(/^mcp__mips__/, ""), a = b.input || {};
+  const name = b.name.replace(/^mcp__titan__/, ""), a = b.input || {};
   const detail = a.path ?? (name === "send_input" ? JSON.stringify(a.text ?? "") : name === "step" || name === "backstep" ? (a.count > 1 ? a.count + " instructions" : "")
     : name === "set_breakpoints" ? (a.lines || []).length ? (a.lines.length > 1 ? "on lines " : "on line ") + a.lines.join(", ") : "(cleared)" : name === "read_memory" ? String(a.address ?? "") : "");
   const el = chatAdd("ctool", `<details><summary><span class="ic">◌</span><span>${esc(TOOL_LABEL[name] || name)}</span><span class="d">${esc(String(detail))}</span></summary></details>`);
@@ -887,8 +887,8 @@ function chatEvent(ev) {
       break;
     case "system":
       if (ev.subtype === "init") {
-        const m = (ev.mcp_servers || []).find(x => x.name === "mips");
-        if (m && m.status !== "connected") chatNote("The mips tools did not start (" + m.status + "), so Claude cannot use the simulator.", true);
+        const m = (ev.mcp_servers || []).find(x => x.name === "titan");
+        if (m && m.status !== "connected") chatNote("The titan tools did not start (" + m.status + "), so Claude cannot use the simulator.", true);
       }
       break;
     case "stream_event": {
@@ -1024,7 +1024,7 @@ document.addEventListener("keydown", e => {
 /* ---------- File menu, Open File / Open Folder, recent folders ---------- */
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const KEY = k => MAC ? k.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘") : k;
-// In MIPS.app the native Finder dialog is used; in a browser, the page's own one.
+// In Titan.app the native Finder dialog is used; in a browser, the page's own one.
 const NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mips);
 const recentFolders = () => JSON.parse(localStorage.getItem("mips.recent") || "[]");
 function addRecent(path) {
@@ -1091,16 +1091,16 @@ async function openFolderPath(dir, file) {
   showExplorer(true);
   return true;
 }
-// Called by MIPS.app after its Finder dialog: a folder path, and a file name in it (or null).
+// Called by Titan.app after its Finder dialog: a folder path, and a file name in it (or null).
 window.mipsNativeOpen = (dir, file) => openFolderPath(dir, file || undefined);
 
-// Shows the one-line commands that register `mips mcp` with Claude Code and Codex.
+// Shows the one-line commands that register `titan mcp` with Claude Code and Codex.
 function showAgentSetup() {
-  const exe = S.config?.exe || "mips";
+  const exe = S.config?.exe || "titan";
   const q = exe.includes(" ") || exe.includes("\\") ? `"${exe}"` : exe;
-  $("cmdClaude").textContent = `claude mcp add --scope user mips -- ${q} mcp`;
-  $("cmdCodex").textContent = `codex mcp add mips -- ${q} mcp`;
-  $("cmdCodexToml").textContent = `[mcp_servers.mips]\ncommand = ${JSON.stringify(exe)}\nargs = ["mcp"]`;
+  $("cmdClaude").textContent = `claude mcp add --scope user titan -- ${q} mcp`;
+  $("cmdCodex").textContent = `codex mcp add titan -- ${q} mcp`;
+  $("cmdCodexToml").textContent = `[mcp_servers.titan]\ncommand = ${JSON.stringify(exe)}\nargs = ["mcp"]`;
   $("agentDlg").classList.remove("hidden");
 }
 window.showAgentSetup = showAgentSetup;
@@ -1382,7 +1382,7 @@ async function refresh() {
   return st;
 }
 
-/* ---------- follow a coding agent (Claude Code, Codex, ...) connected through `mips mcp` ---------- */
+/* ---------- follow a coding agent (Claude Code, Codex, ...) connected through `titan mcp` ---------- */
 const AGENT_LABELS = { save: "saved", assemble: "assembled", openfolder: "opened folder", run: "ran the program",
   step: "stepped", reset: "reset the program", backstep: "backstepped", breakpoint: "set breakpoints",
   input: "typed input", pause: "paused the program" };
@@ -2031,7 +2031,7 @@ BUILD.lab = w => {
     await loadFileList();
     if (S.config.initial) await openFile(S.config.initial);
     else { updateFileLabel(); renderEditor(); }
-    msg("MIPS GUI ready. Open a file, then Assemble (F3) and Run (F5).");
+    msg("Titan ready. Open a file, then Assemble (F3) and Run (F5).");
     const st = await refresh();
     if (st && (st.status === "running" || st.status === "input")) startPolling();
   } catch (e) { msg("Startup failed: " + e.message, "err"); switchBottom("messages"); }
