@@ -866,7 +866,7 @@ $("chatLog").addEventListener("click", e => {
 function chatToolLine(b) {
   const name = b.name.replace(/^mcp__mips__/, ""), a = b.input || {};
   const detail = a.path ?? (name === "send_input" ? JSON.stringify(a.text ?? "") : name === "step" || name === "backstep" ? (a.count > 1 ? a.count + " instructions" : "")
-    : name === "set_breakpoints" ? (a.lines || []).length ? "on lines " + a.lines.join(", ") : "(cleared)" : name === "read_memory" ? String(a.address ?? "") : "");
+    : name === "set_breakpoints" ? (a.lines || []).length ? (a.lines.length > 1 ? "on lines " : "on line ") + a.lines.join(", ") : "(cleared)" : name === "read_memory" ? String(a.address ?? "") : "");
   const el = chatAdd("ctool", `<details><summary><span class="ic">◌</span><span>${esc(TOOL_LABEL[name] || name)}</span><span class="d">${esc(String(detail))}</span></summary></details>`);
   C.tools.set(b.id, el);
 }
