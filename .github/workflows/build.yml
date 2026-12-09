@@ -38,6 +38,9 @@ jobs:
       - name: Backstepping and tools tracer
         run: make build/trace_test && ./tests/trace_check.sh
 
+      - name: Pipeline Simulator
+        run: make build/pipe_test && ./build/pipe_test
+
       - name: Large memory (heap use beyond 4 MiB, lazily committed)
         run: |
           cat > /tmp/big.asm <<'EOF'

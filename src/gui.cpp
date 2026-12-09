@@ -358,6 +358,9 @@ class Session {
     flag("cache", tracer_.cache);
     flag("memmap", tracer_.memmap);
     flag("bht", tracer_.bht);
+    const bool hadPipe = tracer_.pipe;
+    flag("pipe", tracer_.pipe);
+    if (tracer_.pipe && !hadPipe) tracer_.pipeline.reset();  // it starts from what runs next
     auto it = q.find("mmio");
     if (it != q.end()) mmioTool_ = it->second == "1";
     if (!tracer_.backstep) tracer_.clearHistory();
@@ -389,6 +392,11 @@ class Session {
       tracer_.istats.reset();
     } else if (tool == "memmap") {
       tracer_.mem.reset();
+    } else if (tool == "pipe") {
+      PipeConfig c = tracer_.pipeline.cfg;
+      c.forwarding = num("forwarding", c.forwarding ? 1 : 0) == 1;
+      c.branchInId = num("branchInId", c.branchInId ? 1 : 0) == 1;
+      tracer_.pipeline.configure(c);
     } else if (tool == "mmio") {
       std::lock_guard<std::mutex> io(ioMu_);
       mmioBase_ += mmioOut_.size();
@@ -401,12 +409,13 @@ class Session {
     }
   }
 
-  std::string toolData(uint32_t memBase, int memUnits, int memWords, size_t mmioFrom) {
+  std::string toolData(uint32_t memBase, int memUnits, int memWords, size_t mmioFrom, int pipeRows) {
     auto lk = lockCpu();
     std::ostringstream js;
     js << "{\"history\":" << tracer_.history() << ",\"stats\":" << tracer_.istats.json()
        << ",\"cache\":" << tracer_.dcache.json() << ",\"bht\":" << tracer_.bhtSim.json()
-       << ",\"memmap\":" << tracer_.mem.json(memBase, std::max(0, std::min(memUnits, 16384)), std::max(1, std::min(memWords, 64)));
+       << ",\"memmap\":" << tracer_.mem.json(memBase, std::max(0, std::min(memUnits, 16384)), std::max(1, std::min(memWords, 64)))
+       << ",\"pipe\":" << tracer_.pipeline.json(std::max(0, std::min(pipeRows, 200)));
     uint32_t lab = loaded_ ? tgt_->read32(0xffff0010) : 0;
     js << ",\"lab\":[" << (lab & 0xff) << "," << ((lab >> 8) & 0xff) << "]";
     {
@@ -1113,7 +1122,7 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     return Response{200, "application/json",
                     s.toolData(static_cast<uint32_t>(strtoul(req.q("mbase", "0x10010000").c_str(), nullptr, 0)),
                                atoi(req.q("munits", "0").c_str()), atoi(req.q("mwords", "1").c_str()),
-                               strtoull(req.q("mmio", "0").c_str(), nullptr, 10))};
+                               strtoull(req.q("mmio", "0").c_str(), nullptr, 10), atoi(req.q("prows", "0").c_str()))};
   if (p == "/api/mmio/key" && req.method == "POST") {
     s.mmioType(req.body);
     return Response{200, "application/json", "{\"ok\":true}"};

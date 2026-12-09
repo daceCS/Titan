@@ -225,6 +225,33 @@ canvas.pix { image-rendering: pixelated; image-rendering: crisp-edges; backgroun
 .cgrid div.v { background: var(--accent-soft); }
 .cgrid div.hit { background: var(--hit); border-color: var(--hit-border); }
 .cgrid div.miss { background: var(--miss); border-color: var(--miss-border); }
+.pstages { display: grid; grid-template-columns: auto repeat(5, 1fr); gap: 4px; align-items: stretch; margin-bottom: 4px; }
+.pcyc { align-self: center; font-size: 12px; padding-right: 4px; white-space: nowrap; }
+.pst { border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font: 11.5px/1.3 var(--mono); min-width: 0; overflow: hidden; }
+.pst div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pst small { font: 600 10px var(--sans, inherit); color: var(--muted); }
+.pnote { font-size: 12px; min-height: 16px; margin-bottom: 6px; }
+.pwrap { overflow: auto; border: 1px solid var(--border); max-height: calc(100% - 150px); }
+.pdiag { border-collapse: separate; border-spacing: 0; font: 11px/1.2 var(--mono); }
+.twbody .pdiag td, .twbody .pdiag th { padding: 2px 3px; text-align: center; min-width: 30px; border-right: 1px solid rgba(128, 128, 128, .12); }
+.twbody .pdiag th { position: sticky; top: 0; z-index: 1; cursor: pointer; font-weight: 400; color: var(--muted); }
+.twbody .pdiag .pins { text-align: left; white-space: nowrap; position: sticky; left: 0; background: var(--sidebar); z-index: 2; padding-right: 10px;
+  box-shadow: 1px 0 0 var(--border); }
+.pdiag th.pins { z-index: 3; }
+.pdiag .addr { color: var(--muted); }
+.pdiag th.pcur { color: var(--text); font-weight: 600; }
+.pdiag td.pcur { box-shadow: inset 0 0 0 1px var(--focus); }
+.p0 { background: rgba(0, 120, 215, .22); } .p1 { background: rgba(140, 80, 200, .22); } .p2 { background: rgba(230, 140, 0, .25); }
+.p3 { background: rgba(40, 160, 80, .22); } .p4 { background: rgba(128, 128, 128, .22); }
+.pwait { opacity: .55; }
+.pstall { background: repeating-linear-gradient(135deg, rgba(200, 50, 50, .22) 0 4px, transparent 4px 8px); color: var(--warn); }
+.pw { background: rgba(128, 128, 128, .12); color: var(--muted); text-decoration: line-through; }
+.px { color: #d13438; font-weight: 700; }
+.pwrong .pins { color: var(--muted); text-decoration: line-through; }
+.pfw { font-style: normal; color: var(--accent); margin-left: 1px; }
+.ptk { font-size: 10px; color: var(--ok); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; }
+.pstalltxt { color: var(--warn); }
+.pfoot { font-size: 11px; margin: 6px 0 0; }
 tr.hitrow td { background: var(--hit); } tr.missrow td { background: var(--miss); }
 .mmiodisp { background: var(--panel); color: var(--text); border: 1px solid var(--border); font: 13px/1.35 var(--mono); padding: 8px; min-height: 120px; white-space: pre-wrap; word-break: break-all; margin: 0 0 8px; overflow: auto; max-height: 260px; }
 .mmiokbd { width: 100%; height: 60px; font-family: var(--mono); resize: vertical; background: var(--input); color: var(--text); border: 1px solid var(--input-border); border-radius: 2px; outline: none; }
@@ -2323,6 +2350,7 @@ async function sendToolFlags() {
     cache: open("cache") ? 1 : 0,
     memmap: open("memmap") ? 1 : 0,
     bht: open("bht") ? 1 : 0,
+    pipe: open("pipe") ? 1 : 0,
     mmio: open("mmio") ? 1 : 0,
   });
   try { await post("/api/tools?" + q); } catch {}
@@ -2350,6 +2378,7 @@ const TOOLS = {
   cache: { title: "Data Cache Simulator", w: 560, h: 520, desc: "Hit and miss rates for a configurable cache" },
   memmap: { title: "Memory Reference Visualization", w: 540, h: 520, desc: "Heat map of the memory a program touches" },
   bht: { title: "BHT Simulator", w: 470, h: 470, desc: "Branch History Table prediction" },
+  pipe: { title: "Pipeline Simulator", w: 760, h: 560, desc: "Five-stage pipeline: stalls, forwarding, flushes" },
   fp: { title: "Floating Point Representation", w: 560, h: 360, desc: "IEEE 754 single precision, bit by bit" },
   lab: { title: "Digital Lab Sim", w: 360, h: 420, desc: "Seven-segment displays and a hex keypad" },
   camera: { title: "Camera", w: 430, h: 600, desc: "Webcam frames into memory, for image recognition" },
@@ -2401,9 +2430,10 @@ function closeTool(id) {
   sendToolFlags();
 }
 async function resetTool(id) {
-  const map = { bitmap: "bitmap", counter: "stats", stats: "stats", cache: "cache", memmap: "memmap", bht: "bht", mmio: "mmio" };
+  const map = { bitmap: "bitmap", counter: "stats", stats: "stats", cache: "cache", memmap: "memmap", bht: "bht", mmio: "mmio", pipe: "pipe" };
   if (map[id]) {
-    const extra = id === "cache" ? "&" + cacheQuery(T.wins.get("cache")) : id === "bht" ? "&" + bhtQuery(T.wins.get("bht")) : "";
+    const extra = id === "cache" ? "&" + cacheQuery(T.wins.get("cache")) : id === "bht" ? "&" + bhtQuery(T.wins.get("bht"))
+      : id === "pipe" ? "&" + pipeQuery(T.wins.get("pipe")) : "";
     await post("/api/toolcfg?tool=" + map[id] + extra);
     if (id === "mmio") { T.wins.get("mmio").body.querySelector(".mmiodisp").textContent = ""; }
     if (id === "bitmap") {
@@ -2421,13 +2451,14 @@ async function pollTools() {
   if (!T.wins.size) return;
   if (T.wins.has("bitmap")) drawBitmap();
   if (T.wins.has("fp")) T.wins.get("fp").update();
-  const needData = ["bitmap", "counter", "stats", "cache", "memmap", "bht", "mmio", "lab"].some(k => T.wins.has(k));
+  const needData = ["bitmap", "counter", "stats", "cache", "memmap", "bht", "mmio", "lab", "pipe"].some(k => T.wins.has(k));
   if (!needData || T.busy) return;
   T.busy = true;
   try {
     const mm = T.wins.get("memmap");
     const q = new URLSearchParams({ mmio: T.mmioEnd });
     if (mm) { const g = memmapGeom(mm); q.set("mbase", g.base); q.set("munits", g.cols * g.rows); q.set("mwords", g.unitWords); }
+    if (T.wins.has("pipe")) q.set("prows", T.wins.get("pipe").rows());
     const d = await api("/api/tooldata?" + q);
     T.data = d;
     for (const [id, w] of T.wins) if (w.data) w.data(d);
@@ -2767,6 +2798,107 @@ BUILD.bht = w => {
     w.body.querySelector(".btab").innerHTML = `<tr><th>Index</th><th>History</th><th>Prediction</th><th>Correct</th><th>Wrong</th><th>Accuracy</th></tr>` +
       b.table.map(([st, p, c, x], i) => `<tr class="${i === b.last ? (b.lastCorrect ? "hitrow" : "missrow") : ""}"><td>${i}</td>` +
         `<td>${st.toString(2).padStart(b.bits, "0")}</td><td>${p ? "Taken" : "Not taken"}</td><td>${c}</td><td>${x}</td><td>${c + x ? fmtPct(c, c + x) : ""}</td></tr>`).join("");
+  };
+};
+
+/* Pipeline Simulator */
+function pipeQuery(w) {
+  const g = k => w.body.querySelector(`[data-k=${k}]`).value;
+  return new URLSearchParams({ forwarding: g("fwd"), branchInId: g("br") }).toString();
+}
+const PIPE_STAGES = ["IF", "ID", "EX", "MEM", "WB"];
+const PIPE_FROM = { 1: "EX/MEM", 2: "MEM/WB" };
+BUILD.pipe = w => {
+  w.body.innerHTML = `<div class="row">
+    <label>Forwarding <select data-k="fwd">${opts([[1, "On"], [0, "Off"]], 1)}</select></label>
+    <label>Branches decided in <select data-k="br">${opts([[1, "ID"], [0, "EX"]], 1)}</select></label>
+    <label>Show <select data-k="rows">${opts([[16, "16 instructions"], [32, "32 instructions"], [64, "64 instructions"]], 16)}</select></label></div>
+    <div class="row pstats"></div>
+    <div class="pstages"></div><div class="pnote muted"></div>
+    <div class="pwrap"><table class="pdiag"></table></div>
+    <p class="muted pfoot">Five stages of one cycle each; branches are predicted not taken${""}. With Settings ▸ Delayed branching, the instruction after a branch always runs (a delay slot). Click a cycle number to see that cycle.</p>`;
+  const apply = async () => { await post("/api/toolcfg?tool=pipe&" + pipeQuery(w)); w.state.cycle = null; pollTools(); };
+  w.body.querySelectorAll("[data-k=fwd],[data-k=br]").forEach(s => s.addEventListener("change", apply));
+  w.body.querySelector("[data-k=rows]").addEventListener("change", () => pollTools());
+  w.rows = () => +w.body.querySelector("[data-k=rows]").value;
+  w.body.querySelector(".pdiag").addEventListener("click", e => {
+    const th = e.target.closest("th[data-c]"); if (!th) return;
+    w.state.cycle = w.state.cycle === +th.dataset.c ? null : +th.dataset.c;
+    if (T.data) w.data(T.data);
+  });
+  apply();
+  w.data = d => {
+    const p = d.pipe; if (!p) return;
+    const st = w.body.querySelector(".pstats");
+    st.innerHTML = `<span>Instructions <b>${p.instructions.toLocaleString()}</b></span><span>Cycles <b>${p.cycles.toLocaleString()}</b></span>` +
+      `<span>CPI <b>${p.instructions ? (p.cycles / p.instructions).toFixed(2) : "–"}</b></span>` +
+      `<span title="Cycles spent waiting in ID for a value">Stalls <b>${p.stalls.toLocaleString()}</b> <small class="muted">(${p.loadUse.toLocaleString()} load-use)</small></span>` +
+      `<span title="Instructions fetched after a taken branch or jump, then thrown away">Flushed <b>${p.flushed.toLocaleString()}</b> <small class="muted">(${p.taken.toLocaleString()} of ${p.branches.toLocaleString()} branches taken)</small></span>` +
+      `<span title="Operands taken from a pipeline register instead of the register file">Forwards <b>${p.forwards.toLocaleString()}</b></span>`;
+    const rows = p.rows;
+    const diag = w.body.querySelector(".pdiag");
+    if (!rows.length) {
+      diag.innerHTML = "";
+      w.body.querySelector(".pstages").innerHTML = "";
+      w.body.querySelector(".pnote").textContent = S.shownTarget && S.shownTarget !== "mips"
+        ? "The Pipeline Simulator follows MIPS programs only." : "Step or run the program to fill the diagram. While this window is open each instruction is traced, so long runs are slower.";
+      return;
+    }
+    // Which stage each row is in, cycle by cycle.
+    const cells = rows.map(r => {
+      const m = new Map();
+      if (r.wrong) {
+        for (let c = r.f, i = 0; c <= r.until; c++, i++) m.set(c, [PIPE_STAGES[Math.min(i, 4)], "pw"]);
+        m.set(r.until + 1, ["✕", "px"]);
+        return m;
+      }
+      for (let c = r.f; c < r.d; c++) m.set(c, ["IF", c === r.f ? "p0" : "p0 pwait"]);
+      for (let c = r.d; c < r.e; c++) m.set(c, c === r.d ? ["ID", "p1"] : ["stall", "pstall"]);
+      m.set(r.e, ["EX", "p2"]); m.set(r.e + 1, ["MEM", "p3"]); m.set(r.e + 2, ["WB", "p4"]);
+      return m;
+    });
+    const c0 = Math.min(...rows.map(r => r.f)), c1 = Math.max(...rows.map(r => r.wrong ? r.until + 1 : r.e + 2));
+    const last = rows.filter(r => !r.wrong).pop();
+    const cyc = w.state.cycle != null && w.state.cycle >= c0 && w.state.cycle <= c1 ? w.state.cycle : last.e;
+    let h = `<tr><th class="pins">Instruction</th>`;
+    for (let c = c0; c <= c1; c++) h += `<th data-c="${c}" class="${c === cyc ? "pcur" : ""}">${c}</th>`;
+    h += `</tr>`;
+    rows.forEach((r, i) => {
+      const tip = r.wrong ? "Fetched after a taken branch, then flushed" :
+        [r.stall ? `Waited ${r.stall} cycle${r.stall > 1 ? "s" : ""} in ID${r.lu ? " for a load" : ""}` : "",
+         ...r.fwd.map(([reg, from, to]) => `${reg} forwarded from ${PIPE_FROM[from]} to ${to ? "ID (branch compare)" : "EX"}`),
+         r.taken ? "Taken: the target is fetched next" : ""].filter(Boolean).join("\n");
+      h += `<tr class="${r.wrong ? "pwrong" : ""}" title="${esc(tip)}"><td class="pins"><span class="addr">${hex(r.pc)}</span> ${esc(r.text)}${r.taken ? ' <span class="ptk">taken</span>' : ""}</td>`;
+      for (let c = c0; c <= c1; c++) {
+        const x = cells[i].get(c);
+        let fw = "";
+        if (x && !r.wrong && r.fwd.length && ((x[0] === "EX" && r.fwd.some(f => !f[2])) || (c === r.e - 1 && r.fwd.some(f => f[2])))) fw = '<i class="pfw">⇠</i>';
+        h += x ? `<td class="${x[1]}${c === cyc ? " pcur" : ""}">${x[0]}${fw}</td>` : `<td class="${c === cyc ? "pcur" : ""}"></td>`;
+      }
+      h += `</tr>`;
+    });
+    const wrap = w.body.querySelector(".pwrap");
+    const atEnd = wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 4;
+    diag.innerHTML = h;
+    if (atEnd || w.state.cycle == null) wrap.scrollLeft = wrap.scrollWidth;
+    // The pipeline in the chosen cycle.
+    const inStage = PIPE_STAGES.map(() => null);
+    rows.forEach((r, i) => {
+      const x = cells[i].get(cyc); if (!x || x[0] === "✕") return;
+      const s = x[0] === "stall" ? 1 : PIPE_STAGES.indexOf(x[0]);
+      if (s >= 0) inStage[s] = { r, x };
+    });
+    w.body.querySelector(".pstages").innerHTML = `<b class="pcyc">Cycle ${cyc}</b>` + PIPE_STAGES.map((s, i) => {
+      const v = inStage[i];
+      const what = !v ? `<span class="muted">${cyc >= last.e && i < 2 ? "not run yet" : "—"}</span>` : esc(v.r.text) + (v.r.wrong ? ' <span class="muted">(flushed)</span>' : v.x[0] === "stall" ? ' <span class="pstalltxt">stalled</span>' : "");
+      return `<div class="pst p${i}"><small>${s}</small><div>${what}</div></div>`;
+    }).join("");
+    const notes = [];
+    const ex = inStage[2], id = inStage[1];
+    if (ex && !ex.r.wrong) ex.r.fwd.filter(f => !f[2]).forEach(([reg, from]) => notes.push(`${reg} is forwarded from ${PIPE_FROM[from]} into EX`));
+    if (id && !id.r.wrong && cyc === id.r.e - 1) id.r.fwd.filter(f => f[2]).forEach(([reg, from]) => notes.push(`${reg} is forwarded from ${PIPE_FROM[from]} into ID for the branch`));
+    if (id && id.x[0] === "stall") notes.push(`${id.r.text.split(" ")[0]} waits in ID${id.r.lu ? " for a load's result" : " for a result"}: a bubble goes into EX`);
+    w.body.querySelector(".pnote").textContent = notes.join(" · ");
   };
 };
 
