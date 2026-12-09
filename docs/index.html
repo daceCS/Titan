@@ -189,27 +189,27 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     <div class="table-scroll"><table class="bench">
       <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/risc-v</th><th class="r">Titan is</th></tr>
       <tr><td><b>Integer loop</b></td><td class="r">100.0M</td>
-        <td class="r yes">0.145 s<span>690M/s</span></td><td class="r">6.05 s<span>16.5M/s</span></td><td class="r x">42&times; faster</td></tr>
+        <td class="r yes">0.065 s<span>1,540M/s</span></td><td class="r">6.05 s<span>16.5M/s</span></td><td class="r x">93&times; faster</td></tr>
       <tr><td><b>Sieve</b></td><td class="r">199.5M</td>
-        <td class="r yes">0.767 s<span>260M/s</span></td><td class="r">11.36 s<span>17.6M/s</span></td><td class="r x">15&times; faster</td></tr>
+        <td class="r yes">0.645 s<span>309M/s</span></td><td class="r">11.36 s<span>17.6M/s</span></td><td class="r x">18&times; faster</td></tr>
       <tr><td><b>Recursive fib(30)</b></td><td class="r">25.6M</td>
-        <td class="r yes">0.173 s<span>148M/s</span></td><td class="r">2.81 s<span>9.1M/s</span></td><td class="r x">16&times; faster</td></tr>
+        <td class="r yes">0.114 s<span>224M/s</span></td><td class="r">2.81 s<span>9.1M/s</span></td><td class="r x">25&times; faster</td></tr>
     </table></div>
 
     <h4 class="bench-isa">x86 <span>vs. <a href="https://github.com/specy/x86-js">@specy/x86</a> 7.0.0, the blink x86-64 emulator compiled to WebAssembly</span></h4>
     <div class="table-scroll"><table class="bench">
       <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/x86</th><th class="r">Titan is</th></tr>
       <tr><td><b>Integer loop</b></td><td class="r">140.0M</td>
-        <td class="r yes">0.471 s<span>297M/s</span></td><td class="r">&asymp;2.3 s<span>60M/s, stopped at 100M</span></td><td class="r x">~5&times; faster</td></tr>
+        <td class="r yes">0.075 s<span>1,870M/s</span></td><td class="r">&asymp;2.3 s<span>60M/s, stopped at 100M</span></td><td class="r x">~31&times; faster</td></tr>
       <tr><td><b>Sieve</b></td><td class="r">177.8M</td>
-        <td class="r yes">0.975 s<span>182M/s</span></td><td class="r">&asymp;3 s<span>~59M/s, stopped in pass 3</span></td><td class="r x">~3&times; faster</td></tr>
+        <td class="r yes">0.590 s<span>301M/s</span></td><td class="r">&asymp;3 s<span>~59M/s, stopped in pass 3</span></td><td class="r x">~5&times; faster</td></tr>
       <tr><td><b>Recursive fib(30)</b></td><td class="r">20.2M</td>
-        <td class="r yes">0.144 s<span>140M/s</span></td><td class="r">0.369 s<span>55M/s</span></td><td class="r x">2.6&times; faster</td></tr>
+        <td class="r yes">0.136 s<span>148M/s</span></td><td class="r">0.369 s<span>55M/s</span></td><td class="r x">2.7&times; faster</td></tr>
     </table></div>
 
     <p class="note">Measured on an Apple M5. Titan command line (<code>titan nc sm stats</code>), median of three runs for MIPS
       and five for RISC-V and x86. MIPS runs the same speed with <code>nofuse</code>, so its numbers come from the plain
-      interpreter; RISC-V and x86 run on Unicorn, and their times vary more from run to run. Specy's packages ran once per
+      interpreter; RISC-V and x86 run on Unicorn, counted a translated block at a time. Specy's packages ran once per
       program in Chromium's V8, MIPS and RISC-V with their undo history off, their fastest mode (with undo on, @specy/mips
       ran at 8&ndash;11M/s). @specy/x86 stops a program after about 1.7 s of CPU time, so its loop and sieve rates are
       measured up to that point and their totals estimated. Titan's x86 target is 32-bit and @specy/x86 is x86-64: the
