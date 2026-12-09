@@ -993,6 +993,7 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     if (ec || req.q("path").empty() || !std::filesystem::is_directory(dir, ec)) return err(404, "not a folder: " + req.q("path"));
     std::filesystem::current_path(dir, ec);
     if (ec) return err(403, "cannot open " + req.q("path") + ": " + ec.message());
+    reloadBoardFiles();  // this folder's boards/
     auto cwd = std::filesystem::current_path(ec);
     return Response{200, "application/json",
                     "{\"folder\":" + jsonStr(pathUtf8(cwd.filename())) + ",\"cwd\":" + jsonStr(pathUtf8(cwd)) + "}"};
@@ -1034,11 +1035,16 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
                                   req.q("target"))};
   }
   if (p == "/api/targets") {
+    // Board files may have changed since the last look: read them again.
+    const std::vector<std::string> problems = reloadBoardFiles();
     std::ostringstream js;
-    js << "{\"default\":" << jsonStr(kDefaultTarget) << ",\"current\":" << jsonStr(s.targetId()) << ",\"targets\":[";
+    js << "{\"default\":" << jsonStr(kDefaultTarget) << ",\"current\":" << jsonStr(s.targetId()) << ",\"boardProblems\":[";
+    for (size_t i = 0; i < problems.size(); i++) js << (i ? "," : "") << jsonStr(problems[i]);
+    js << "],\"targets\":[";
     bool first = true;
     for (const auto& t : listTargets()) {
       js << (first ? "" : ",") << "{\"id\":" << jsonStr(t.id) << ",\"kind\":" << jsonStr(targetKindName(t.kind))
+         << ",\"source\":" << jsonStr(t.source)
          << ",\"name\":" << jsonStr(t.name)
          << ",\"isa\":" << jsonStr(t.isa) << ",\"board\":" << jsonStr(t.board.name)
          << ",\"description\":" << jsonStr(t.board.description) << ",\"clockHz\":" << t.board.clockHz << ",\"regions\":[";
@@ -1052,6 +1058,23 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     }
     js << "]}";
     return Response{200, "application/json", js.str()};
+  }
+  // Board files (see target.h): the form's choices, a target as a board file, save, delete.
+  if (p == "/api/boards/options") return Response{200, "application/json", boardOptionsJson()};
+  if (p == "/api/boards/get") {
+    std::string j = boardFileJson(req.q("id"));
+    if (j.empty()) return err(404, "no target '" + req.q("id") + "'");
+    return Response{200, "application/json", j};
+  }
+  if (p == "/api/boards/save" && req.method == "POST") {
+    std::string path, e = saveBoardFile(req.body, req.q("folder") == "1", req.q("replace"), &path);
+    if (!e.empty()) return err(400, e);
+    return Response{200, "application/json", "{\"ok\":true,\"path\":" + jsonStr(path) + "}"};
+  }
+  if (p == "/api/boards/delete" && req.method == "POST") {
+    std::string e = deleteBoardFile(req.q("id"));
+    if (!e.empty()) return err(400, e);
+    return Response{200, "application/json", "{\"ok\":true}"};
   }
   if (p == "/api/run" && req.method == "POST") {
     s.run(false, atoi(req.q("speed", "0").c_str()));
@@ -1251,6 +1274,7 @@ int guiApiRemote(int port, const std::string& method, const std::string& target,
 }
 
 int runGui(int port, const std::string& initialFile, bool openBrowser) {
+  reloadBoardFiles();
 #ifdef _WIN32
   WSADATA wsa;
   if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
