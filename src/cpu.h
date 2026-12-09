@@ -63,6 +63,45 @@ struct LoopKernel {
   int32_t stride, xstep, sstep;              // pointer increments
 };
 
+// A matched float vector loop (see CPU::matchFloatLoop): y += a*x, x *= a, a dot
+// product or a sum of squares over consecutive floats, one element per
+// iteration, counted down in C. The native loop does the same float operations
+// in the same order (operand order included) and leaves every register as the
+// last iteration would.
+struct FloatLoop {
+  enum Kind : uint8_t { AXPY, SCAL, DOT, SUMSQ, AMAX, QUANT, FINDGT, VMUL, VMA, FCOPY, SCMUL } kind;
+  bool swapMul, swapAdd;     // operand order of mul.s / add.s
+  uint8_t P, Q, A, S;        // FP: product (or loaded x), loaded y, scalar, sum
+  uint8_t X, Y, C;           // integer: pointers and counter
+  uint8_t cc, T;             // AMAX, FINDGT: condition flag; QUANT: register of the stored byte
+  uint8_t Z, R;              // VMUL, VMA, SCMUL: third pointer; VMA: loaded/stored accumulator
+  uint32_t oz, out;          // its offset; FINDGT: branch target when found
+  uint32_t ox, oy;           // load/store offsets
+  uint32_t len;              // instructions per iteration
+  uint32_t head, exitPc;
+};
+
+// A matrix-vector product around a loop kernel (see CPU::matchMatVec): per pass,
+// zero the K accumulators, copy the activation pointer, scale pointer and group
+// count, run the kernel, store the K sums at O, O += 4K, N -= 1, loop.
+struct MatVecLoop {
+  uint32_t kernel;               // index into loops_
+  uint8_t O, N;                  // output pointer, passes left
+  uint8_t X, Xs, S, Ss, C, Cs;   // the three moves: destination, source
+  uint32_t head;
+  uint32_t pro, epi;             // instructions before and after the kernel per pass
+};
+
+// A call (jal) of the exp routine of the LLM programs (see CPU::matchExpCall):
+// clamp, Cody-Waite reduction, degree-6 polynomial, scale by 2^n. Register
+// fields are bound when matching; the native version performs the same
+// instructions in order.
+struct ExpCall {
+  uint8_t cc, X, HI, LO, R, T1, T2, T3, N, L2E, HALF, C1, C2, P7, P5, P4, P3, ONE;
+};
+
+class ThreadPool;
+
 class CPU {
  public:
   CPU();
@@ -81,6 +120,7 @@ class CPU {
   bool delayedBranching = false;
   bool selfModifyingCode = false;
   bool fuse = true;  // form fused lw/lb/madd steps when decoding (see CPU::decode)
+  int threads = 0;   // host threads for whole matrix-vector products (0: one per core, 1: none)
   uint32_t textEnd = layout::TEXT_BASE;    // one past last assembled user instruction
   uint32_t ktextEnd = layout::KTEXT_BASE;  // one past last kernel instruction
   uint32_t heapPtr = layout::HEAP_BASE;
@@ -123,6 +163,16 @@ class CPU {
   uint32_t matchLoop(uint32_t head, const DecodedInst& d);
   bool execLoop(const LoopKernel& k, uint32_t& pc, uint64_t& n, uint64_t limit);
   std::vector<LoopKernel> loops_;
+  uint32_t matchFloatLoop(uint32_t head);
+  bool execFloatLoop(const FloatLoop& k, uint32_t& pc, uint64_t& n, uint64_t limit);
+  std::vector<FloatLoop> floops_;
+  uint32_t matchMatVec(uint32_t head);
+  bool execMatVec(const MatVecLoop& m, uint32_t& pc, uint64_t& n, uint64_t limit);
+  std::vector<MatVecLoop> mvloops_;
+  uint32_t matchExpCall(uint32_t target);
+  bool execExpCall(const ExpCall& e, uint32_t link, uint32_t& pc, uint64_t& n, uint64_t limit);
+  std::vector<ExpCall> expcalls_;
+  std::unique_ptr<ThreadPool> pool_;
   void decodeOne(uint32_t addr, DecodedInst& d);
 
   uint32_t slowLoad(uint32_t a, int size, bool isSigned);

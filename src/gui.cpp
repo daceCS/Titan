@@ -173,6 +173,12 @@ const char* kStatusNames[] = {"empty", "ready", "running", "paused", "input", "d
 constexpr int64_t kSlice = 4'000'000;          // instructions per run slice
 constexpr int64_t kTracedSlice = 300'000;      // the same, while tracing (~5 ms)
 constexpr size_t kConsoleMax = 4u << 20;       // keep the last 4 MiB of output
+// A full-speed Run records backstep history for this many instructions (about a
+// second); past that, the program runs untraced at full speed (fused steps,
+// native loop kernels) and the history is dropped, so long programs such as the
+// LLMs are not held to the tracer's speed. Stepping, slowed runs and open tools
+// that count every instruction are always traced.
+constexpr uint64_t kBackstepBudget = 100'000'000;
 
 class Session {
  public:
@@ -547,6 +553,7 @@ class Session {
 
   void runLoop(bool step) {
     bool first = true;
+    bool fast = false;  // past kBackstepBudget: running untraced
     auto t0 = std::chrono::steady_clock::now();
     uint64_t s0 = 0;
     for (;;) {
@@ -558,7 +565,11 @@ class Session {
         pendingBp_ = false;
       }
       runLock_ = &lk;
-      const bool traced = tracer_.active();
+      if (!fast && !step && speed_ == 0 && tracer_.onlyBackstep() && c.steps - s0 >= kBackstepBudget) {
+        fast = true;
+        tracer_.clearHistory();
+      }
+      const bool traced = tracer_.active() && !(fast && tracer_.onlyBackstep());
       int64_t limit = static_cast<int64_t>(c.steps) + ((step || speed_ > 0) ? 1 : traced ? kTracedSlice : kSlice);
       StopReason r = traced ? tracer_.run(c, limit, first) : c.run(limit, first);
       if (!traced) tracer_.clearHistory();  // untraced steps cannot be undone

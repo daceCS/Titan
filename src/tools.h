@@ -96,6 +96,8 @@ class Tracer {
   // What is switched on. Tracing happens when any of these is.
   bool backstep = true, stats = false, cache = false, memmap = false, bht = false;
   bool active() const { return backstep || stats || cache || memmap || bht; }
+  // Only backstep history is wanted (no tool needs to see every instruction).
+  bool onlyBackstep() const { return backstep && !stats && !cache && !memmap && !bht; }
 
   // Like CPU::run, one instruction at a time, recording history and tool data.
   StopReason run(CPU& c, int64_t maxSteps, bool skipBreakpointAtStart);

@@ -124,7 +124,8 @@ The command line has no GUI; `mips gui` (below) provides the IDE, backstepping a
   speed (max or 2 to 1000 instructions per second), program arguments, and the `sm`/`db` options.
 - **Backstep** undoes the last 2,000 instructions one at a time: registers, FPU, HI/LO, memory
   stores and the buffers filled by read syscalls. Recording runs the program at roughly 80
-  million instructions/s; untick *backstep* for full speed.
+  million instructions/s, so a Run records only its first 100 million instructions and then
+  continues at full speed without history; untick *backstep* for full speed from the start.
 - **Tools** menu, as in MARS: Bitmap Display, Keyboard and Display MMIO Simulator,
   Instruction Counter, Instruction Statistics, Data Cache Simulator, Memory Reference
   Visualization, BHT Simulator, Floating Point Representation and Digital Lab Sim. Each opens
@@ -175,7 +176,9 @@ line).
 ```
 src/memory.h        flat 4 GiB address space (lazily committed) + per-page decode cache
 src/cpu.{h,cpp}     decoder and interpreter (pre-decoded, invalidated on stores,
-                    fused lw/lb/madd steps; `nofuse` turns them off)
+                    fused lw/lb/madd steps, and native versions of common loops: integer
+                    and float vector loops, whole matrix-vector products on several
+                    threads, an exp routine; `nofuse` turns them all off)
 src/syscalls.*      MARS syscall services, java.util.Random, MMIO console
 src/assembler.*     two-pass assembler: lexer, directives, macros, pseudo-ops
 src/main.cpp        MARS-style command line

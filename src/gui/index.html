@@ -340,7 +340,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
   <label class="inline">Args <input type="text" id="args" placeholder="program arguments ($a0/$a1)" spellcheck="false"></label>
   <label class="inline" title="Start at the label main"><input type="checkbox" id="optSm" checked>main</label>
   <label class="inline" title="Delayed branching"><input type="checkbox" id="optDb">delayed br.</label>
-  <label class="inline" title="Record the last 2,000 instructions so they can be undone with Backstep. Turn off for full speed."><input type="checkbox" id="optBack" checked>backstep</label>
+  <label class="inline" title="Record the last 2,000 instructions so they can be undone with Backstep. A Run records only its first 100 million instructions, then continues at full speed without history; turn off for full speed from the start."><input type="checkbox" id="optBack" checked>backstep</label>
   <span class="sep"></span>
   <span class="menuwrap"><button id="btnTools" title="MARS tools">Tools ▾</button><div class="menu" id="toolsMenu"></div></span>
 </header>
