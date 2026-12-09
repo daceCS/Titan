@@ -470,14 +470,33 @@ bool Syscalls::dispatch() {
 // Keyboard and Display MMIO Simulator registers.
 uint32_t Syscalls::mmioRead(uint32_t addr) {
   uint32_t word = addr & ~3u;
+  const bool tool = hooks_ && hooks_->mmioActive && hooks_->mmioActive();
   if (word == 0xffff0000) {  // receiver control: ready bit
     flush();
+    if (tool) return hooks_->mmioKeyReady() ? 1 : 0;
     if (hooks_) return hooks_->inputReady() ? 1 : 0;
     return stdinReady() ? 1 : 0;
   }
   if (word == 0xffff0004) {  // receiver data
+    if (tool) {  // the last key typed into the tool, as in MARS (never waits)
+      int ch = hooks_->mmioKey();
+      if (ch >= 0) lastMmioKey_ = static_cast<uint32_t>(ch);
+      return lastMmioKey_;
+    }
     int ch = getChar();
     return ch == EOF ? 0 : static_cast<uint32_t>(ch);
+  }
+  if (word == 0xffff0014 && hooks_ && hooks_->labKey) {
+    // Digital Lab Sim keypad: the program writes a row mask (1, 2, 4, 8) to
+    // 0xffff0012 and reads 0xffff0014: 0 when no key of those rows is down,
+    // else (1 << (4 + column)) | (1 << row), e.g. key 0 = 0x11, key f = 0x88.
+    int key = hooks_->labKey();
+    uint32_t code = 0;
+    if (key >= 0) {
+      int row = key / 4, col = key % 4;
+      if (c_.mem.r8(0xffff0012) & (1u << row)) code = (1u << (4 + col)) | (1u << row);
+    }
+    return (c_.mem.r32(word) & ~0xffu) | code;
   }
   if (word == 0xffff0008) return 1;  // transmitter always ready
   return c_.mem.r32(word);
@@ -485,7 +504,8 @@ uint32_t Syscalls::mmioRead(uint32_t addr) {
 
 void Syscalls::mmioWrite(uint32_t addr, uint32_t v, int size) {
   if ((addr & ~3u) == 0xffff000c) {
-    outChar(static_cast<char>(v & 0xff));
+    if (hooks_ && hooks_->mmioActive && hooks_->mmioActive()) hooks_->mmioDisplay(static_cast<char>(v & 0xff));
+    else outChar(static_cast<char>(v & 0xff));
     return;
   }
   if (size == 4)

@@ -49,6 +49,7 @@ static bool sockValid(sock_t s) { return s >= 0; }
 #include "disasm.h"
 #include "gui_html.h"
 #include "syscalls.h"
+#include "tools.h"
 
 namespace {
 
@@ -166,6 +167,7 @@ enum Status { ST_EMPTY, ST_READY, ST_RUNNING, ST_PAUSED, ST_INPUT, ST_DONE, ST_E
 const char* kStatusNames[] = {"empty", "ready", "running", "paused", "input", "done", "error"};
 
 constexpr int64_t kSlice = 4'000'000;          // instructions per run slice
+constexpr int64_t kTracedSlice = 300'000;      // the same, while tracing (~5 ms)
 constexpr size_t kConsoleMax = 4u << 20;       // keep the last 4 MiB of output
 
 class Session {
@@ -177,6 +179,27 @@ class Session {
       std::lock_guard<std::mutex> io(ioMu_);
       return !input_.empty();
     };
+    hooks_.mmioActive = [this]() { return mmioTool_.load(); };
+    hooks_.mmioKeyReady = [this]() {
+      std::lock_guard<std::mutex> io(ioMu_);
+      return !mmioKeys_.empty();
+    };
+    hooks_.mmioKey = [this]() {
+      std::lock_guard<std::mutex> io(ioMu_);
+      if (mmioKeys_.empty()) return -1;
+      int k = static_cast<unsigned char>(mmioKeys_.front());
+      mmioKeys_.pop_front();
+      return k;
+    };
+    hooks_.mmioDisplay = [this](char ch) {
+      std::lock_guard<std::mutex> io(ioMu_);
+      mmioOut_ += ch;
+      if (mmioOut_.size() > (1u << 20)) {
+        mmioBase_ += mmioOut_.size() / 2;
+        mmioOut_.erase(0, mmioOut_.size() / 2);
+      }
+    };
+    hooks_.labKey = [this]() { return labKey_.load(); };
   }
   ~Session() { stopRunner(); }
 
@@ -253,6 +276,113 @@ class Session {
     else pendingBp_ = true;
   }
 
+  // Undoes the last instruction (MARS's Backstep).
+  std::string backstep() {
+    auto lk = lockCpu();
+    if (!cpu_ || (status_ != ST_PAUSED && status_ != ST_DONE && status_ != ST_ERROR && status_ != ST_READY))
+      return "{\"ok\":false}";
+    if (!tracer_.stepBack(*cpu_)) return "{\"ok\":false}";
+    status_ = ST_PAUSED;
+    message_.clear();
+    return "{\"ok\":true}";
+  }
+
+  void setTools(const std::map<std::string, std::string>& q) {
+    auto lk = lockCpu();
+    auto flag = [&](const char* k, bool& v) {
+      auto it = q.find(k);
+      if (it != q.end()) v = it->second == "1";
+    };
+    flag("backstep", tracer_.backstep);
+    flag("stats", tracer_.stats);
+    flag("cache", tracer_.cache);
+    flag("memmap", tracer_.memmap);
+    flag("bht", tracer_.bht);
+    auto it = q.find("mmio");
+    if (it != q.end()) mmioTool_ = it->second == "1";
+    if (!tracer_.backstep) tracer_.clearHistory();
+  }
+
+  void configTool(const std::map<std::string, std::string>& q) {
+    auto lk = lockCpu();
+    auto num = [&](const char* k, int def) {
+      auto it = q.find(k);
+      return it == q.end() ? def : atoi(it->second.c_str());
+    };
+    auto it = q.find("tool");
+    std::string tool = it == q.end() ? "" : it->second;
+    if (tool == "cache") {
+      CacheConfig c = tracer_.dcache.cfg;
+      c.placement = num("placement", c.placement);
+      c.replace = num("replace", c.replace);
+      c.blocks = num("blocks", c.blocks);
+      c.blockWords = num("blockWords", c.blockWords);
+      c.setSize = num("setSize", c.setSize);
+      tracer_.dcache.configure(c);
+    } else if (tool == "bht") {
+      BhtConfig c = tracer_.bhtSim.cfg;
+      c.entries = num("entries", c.entries);
+      c.bits = num("bits", c.bits);
+      c.initTaken = num("init", c.initTaken ? 1 : 0) == 1;
+      tracer_.bhtSim.configure(c);
+    } else if (tool == "stats") {
+      tracer_.istats.reset();
+    } else if (tool == "memmap") {
+      tracer_.mem.reset();
+    } else if (tool == "mmio") {
+      std::lock_guard<std::mutex> io(ioMu_);
+      mmioBase_ += mmioOut_.size();
+      mmioOut_.clear();
+      mmioKeys_.clear();
+    }
+  }
+
+  std::string toolData(uint32_t memBase, int memUnits, int memWords, size_t mmioFrom) {
+    auto lk = lockCpu();
+    std::ostringstream js;
+    js << "{\"history\":" << tracer_.history() << ",\"stats\":" << tracer_.istats.json()
+       << ",\"cache\":" << tracer_.dcache.json() << ",\"bht\":" << tracer_.bhtSim.json()
+       << ",\"memmap\":" << tracer_.mem.json(memBase, std::max(0, std::min(memUnits, 16384)), std::max(1, std::min(memWords, 64)));
+    uint32_t lab = cpu_ ? cpu_->mem.r32(0xffff0010) : 0;
+    js << ",\"lab\":[" << (lab & 0xff) << "," << ((lab >> 8) & 0xff) << "]";
+    {
+      std::lock_guard<std::mutex> io(ioMu_);
+      size_t end = mmioBase_ + mmioOut_.size();
+      size_t from = std::max(mmioFrom, mmioBase_);
+      if (from > end) from = mmioBase_;
+      js << ",\"mmioEnd\":" << end << ",\"mmioFrom\":" << from << ",\"mmio\":" << jsonStr(mmioOut_.substr(from - mmioBase_))
+         << ",\"mmioQueued\":" << mmioKeys_.size();
+    }
+    js << "}";
+    return js.str();
+  }
+
+  void mmioType(const std::string& text) {
+    std::lock_guard<std::mutex> io(ioMu_);
+    for (char ch : text) mmioKeys_.push_back(ch);
+  }
+  void setLabKey(int k) { labKey_ = k < 0 || k > 15 ? -1 : k; }
+
+  // Raw memory words for the Bitmap Display, little-endian.
+  std::string memoryBytes(uint32_t addr, uint32_t words) {
+    auto lk = lockCpu();
+    std::string out(static_cast<size_t>(words) * 4, '\0');
+    if (cpu_)
+      for (uint32_t i = 0; i < words; i++) {
+        uint32_t w = cpu_->mem.r32((addr & ~3u) + 4 * i);
+        memcpy(&out[4 * i], &w, 4);
+      }
+    return out;
+  }
+
+  // Floating Point Representation tool: writes $f<i> while the program is stopped.
+  bool setFloatReg(int i, uint32_t bits) {
+    auto lk = lockCpu();
+    if (!cpu_ || i < 0 || i > 31 || status_ == ST_RUNNING || status_ == ST_INPUT) return false;
+    cpu_->f[i] = bits;
+    return true;
+  }
+
   std::string state(size_t conFrom) {
     auto lk = lockCpu();
     std::ostringstream js;
@@ -269,6 +399,7 @@ class Session {
       js << "],\"f\":[";
       for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.f[i];
       js << "],\"cp0\":[" << c.cp0[8] << "," << c.cp0[12] << "," << c.cp0[13] << "," << c.cp0[14] << "]";
+      js << ",\"history\":" << tracer_.history();
     }
     {
       std::lock_guard<std::mutex> io(ioMu_);
@@ -353,6 +484,14 @@ class Session {
       console_.clear();
       input_.clear();
     }
+    tracer_.clearHistory();
+    tracer_.resetTools();
+    {
+      std::lock_guard<std::mutex> io(ioMu_);
+      mmioBase_ += mmioOut_.size();
+      mmioOut_.clear();
+      mmioKeys_.clear();
+    }
     status_ = ST_READY;
     message_.clear();
     mips_ = 0;
@@ -410,8 +549,10 @@ class Session {
         pendingBp_ = false;
       }
       runLock_ = &lk;
-      int64_t limit = static_cast<int64_t>(c.steps) + ((step || speed_ > 0) ? 1 : kSlice);
-      StopReason r = c.run(limit, first);
+      const bool traced = tracer_.active();
+      int64_t limit = static_cast<int64_t>(c.steps) + ((step || speed_ > 0) ? 1 : traced ? kTracedSlice : kSlice);
+      StopReason r = traced ? tracer_.run(c, limit, first) : c.run(limit, first);
+      if (!traced) tracer_.clearHistory();  // untraced steps cannot be undone
       runLock_ = nullptr;
       first = false;
       c.sys().flush();
@@ -475,8 +616,15 @@ class Session {
   double mips_ = 0;
   std::atomic<int> speed_{0};
 
+  Tracer tracer_;
+  std::atomic<bool> mmioTool_{false};
+  std::atomic<int> labKey_{-1};
+
   std::mutex ioMu_;
   std::condition_variable ioCv_;
+  std::string mmioOut_;        // Keyboard and Display MMIO tool: display text
+  size_t mmioBase_ = 0;        // offset of mmioOut_[0] in all display text
+  std::deque<char> mmioKeys_;  // keys typed into the tool, not yet read
   std::string console_;
   size_t conBase_ = 0;
   std::deque<char> input_;
@@ -629,6 +777,38 @@ Response handle(Session& s, const Request& req, const std::string& initialFile) 
   if (p == "/api/breakpoint" && req.method == "POST") {
     s.setBreakpoint(static_cast<uint32_t>(strtoul(req.q("addr").c_str(), nullptr, 0)), req.q("on") == "1");
     return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/backstep" && req.method == "POST") return Response{200, "application/json", s.backstep()};
+  if (p == "/api/tools" && req.method == "POST") {
+    s.setTools(req.query);
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/toolcfg" && req.method == "POST") {
+    s.configTool(req.query);
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/tooldata")
+    return Response{200, "application/json",
+                    s.toolData(static_cast<uint32_t>(strtoul(req.q("mbase", "0x10010000").c_str(), nullptr, 0)),
+                               atoi(req.q("munits", "0").c_str()), atoi(req.q("mwords", "1").c_str()),
+                               strtoull(req.q("mmio", "0").c_str(), nullptr, 10))};
+  if (p == "/api/mmio/key" && req.method == "POST") {
+    s.mmioType(req.body);
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/lab/key" && req.method == "POST") {
+    s.setLabKey(atoi(req.q("k", "-1").c_str()));
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/setfreg" && req.method == "POST") {
+    bool ok = s.setFloatReg(atoi(req.q("i", "-1").c_str()),
+                            static_cast<uint32_t>(strtoul(req.q("bits", "0").c_str(), nullptr, 0)));
+    return ok ? Response{200, "application/json", "{\"ok\":true}"} : err(409, "stop the program first");
+  }
+  if (p == "/api/bitmap") {
+    uint32_t words = static_cast<uint32_t>(std::min<unsigned long>(strtoul(req.q("words", "0").c_str(), nullptr, 0), 1u << 20));
+    return Response{200, "application/octet-stream",
+                    s.memoryBytes(static_cast<uint32_t>(strtoul(req.q("addr", "0x10010000").c_str(), nullptr, 0)), words)};
   }
   if (p == "/api/state") return Response{200, "application/json", s.state(strtoull(req.q("con", "0").c_str(), nullptr, 10))};
   if (p == "/api/listing") return Response{200, "application/json", s.listing()};

@@ -14,6 +14,15 @@ struct IoHooks {
   std::function<void(const std::string&)> out;
   std::function<int()> getChar;
   std::function<bool()> inputReady;
+  // Keyboard and Display MMIO Simulator tool: while mmioActive() is true, the
+  // MMIO keyboard reads keys typed into the tool (mmioKey returns -1 when there
+  // is none, without waiting) and the MMIO display prints into the tool.
+  std::function<bool()> mmioActive;
+  std::function<int()> mmioKey;
+  std::function<bool()> mmioKeyReady;
+  std::function<void(char)> mmioDisplay;
+  // Digital Lab Sim: the hex keypad key held down (0-15), or -1.
+  std::function<int()> labKey;
 };
 
 // java.util.Random, so seeded MARS programs produce the same numbers.
@@ -58,4 +67,5 @@ class Syscalls {
   int nextFd_ = 3;
   std::map<int, JavaRandom> rngs_;
   IoHooks* hooks_ = nullptr;
+  uint32_t lastMmioKey_ = 0;
 };

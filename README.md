@@ -100,8 +100,7 @@ Supported:
   Java does (`1.0E-4`, `0.30000000000000004`, …).
 * **MMIO**: keyboard/display registers at `0xffff0000`–`0xffff000c` work on the console.
 
-Not included: the Swing GUI (editor, register/memory panes, step/backstep debugger) and the
-GUI tools (Bitmap Display, cache simulator, etc.).
+The command line has no GUI; `mips gui` (below) provides the IDE, backstepping and tools.
 
 ## GUI
 
@@ -121,8 +120,16 @@ GUI tools (Bitmap Display, cache simulator, etc.).
 - **Registers**, **Coproc 1** (float and double views) and **Coproc 0**; values that changed
   in the last step are highlighted.
 - **Run I/O**: program output, plus an input line for read syscalls.
-- Toolbar: Assemble (F3), Run (F5), Step (F7), Pause (F9), Reset (F12), run speed (max or
-  2 to 1000 instructions per second), program arguments, and the `sm`/`db` options.
+- Toolbar: Assemble (F3), Run (F5), Step (F7), Backstep (F8), Pause (F9), Reset (F12), run
+  speed (max or 2 to 1000 instructions per second), program arguments, and the `sm`/`db` options.
+- **Backstep** undoes the last 2,000 instructions one at a time: registers, FPU, HI/LO, memory
+  stores and the buffers filled by read syscalls. Recording runs the program at roughly 80
+  million instructions/s; untick *backstep* for full speed.
+- **Tools** menu, as in MARS: Bitmap Display, Keyboard and Display MMIO Simulator,
+  Instruction Counter, Instruction Statistics, Data Cache Simulator, Memory Reference
+  Visualization, BHT Simulator, Floating Point Representation and Digital Lab Sim. Each opens
+  as a movable window and follows the program while it runs. `examples/` has a demo for
+  several of them (`bitmap.asm`, `echo.asm`, `cache.asm`, `keypad.asm`).
 
 The page is embedded in the binary, so there is nothing else to install. Only files inside
 the folder you start it from can be opened or saved.
@@ -138,6 +145,7 @@ src/assembler.*     two-pass assembler: lexer, directives, macros, pseudo-ops
 src/main.cpp        MARS-style command line
 src/disasm.*        disassembler for the Execute view
 src/gui.*           `mips gui`: local HTTP server and simulator session
+src/tools.*         backstep history and the tool engines (cache, BHT, statistics, memory map)
 src/gui/index.html  the IDE page (embedded at build time)
 app/                macOS app: window wrapper (Swift), Info.plist, icon generator
 examples/           sample programs copied into ~/Documents/MIPS

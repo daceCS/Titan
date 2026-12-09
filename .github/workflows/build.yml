@@ -35,6 +35,9 @@ jobs:
       - name: Fused vs unfused equivalence
         run: ./tests/fuse/check.sh
 
+      - name: Backstepping and tools tracer
+        run: make build/trace_test && ./tests/trace_check.sh
+
       - name: Large memory (heap use beyond 4 MiB, lazily committed)
         run: |
           cat > /tmp/big.asm <<'EOF'
@@ -89,12 +92,16 @@ jobs:
         run: |
           mkdir -p dist
           cp build/mips.exe dist/
+          mkdir -p dist/examples && cp examples/*.asm dist/examples/
           cat > dist/README.txt <<'EOF'
           MIPS - a fast, MARS-compatible MIPS assembler, simulator and IDE
 
           Double-click mips.exe to open the IDE in your web browser. Your programs
           are kept in Documents\MIPS, which starts with an example, hello.asm.
           Keep the MIPS console window open while you work; close it to quit.
+
+          The examples folder has demos for the Tools menu (bitmap.asm, cache.asm,
+          echo.asm, keypad.asm): copy them into Documents\MIPS to open them.
 
           Windows may warn that the app is from an unknown publisher: click
           "More info", then "Run anyway".
@@ -105,7 +112,7 @@ jobs:
           https://github.com/daceCS/PowerMIPS
           EOF
           sed -i 's/$/\r/' dist/README.txt
-          cd dist && zip -9 ../mips-windows.zip mips.exe README.txt
+          cd dist && zip -9 -r ../mips-windows.zip mips.exe README.txt examples
 
       - uses: actions/upload-artifact@v4
         with:

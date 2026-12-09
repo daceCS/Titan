@@ -137,14 +137,15 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div class="card"><h3>MARS pseudo-instructions</h3><p><code>li</code>, <code>la</code>, <code>move</code>, <code>blt</code>/<code>bge</code>, <code>mul</code>/<code>rem</code>, <code>rol</code>/<code>ror</code> and the rest, expanded into the same sequences MARS uses.</p></div>
       <div class="card"><h3>Directives and macros</h3><p><code>.data</code>, <code>.text</code>, <code>.word</code>, <code>.asciiz</code>, <code>.align</code>, <code>.eqv</code>, <code>.include</code>, and <code>.macro</code> with parameters and local labels.</p></div>
       <div class="card"><h3>Syscalls</h3><p>Console and file I/O, <code>sbrk</code>, exit, time, sleep, <code>java.util.Random</code>-exact random numbers, and floats printed exactly as Java prints them.</p></div>
-      <div class="card"><h3>A debugger in the IDE</h3><p>Breakpoints, single-stepping, adjustable run speed, register and FPU views with change highlighting, and a memory viewer.</p></div>
+      <div class="card"><h3>A debugger in the IDE</h3><p>Breakpoints, single-stepping, backstepping, adjustable run speed, register and FPU views with change highlighting, and a memory viewer.</p></div>
+      <div class="card"><h3>MARS tools</h3><p>Bitmap Display, Keyboard and Display MMIO, Data Cache and BHT simulators, instruction statistics, memory reference heat map, FP representation and Digital Lab Sim.</p></div>
       <div class="card"><h3>Exceptions</h3><p>Overflow, address errors, traps and <code>break</code> go to your <code>.ktext</code> handler at <code>0x80000180</code>, or print a MARS-style error.</p></div>
     </div>
   </section>
 
   <section id="mars">
     <h2>Compared with MARS</h2>
-    <p class="sub">MIPS covers what most courses use. If you rely on one of MARS's visual tools, keep MARS for that.</p>
+    <p class="sub">MIPS covers what most courses use, including backstepping and MARS's teaching tools.</p>
     <table>
       <tr><th></th><th>MARS</th><th>MIPS</th></tr>
       <tr><td>Speed</td><td>a few million instructions/s</td><td class="yes">~400 million instructions/s</td></tr>
@@ -153,8 +154,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <tr><td>Instructions, pseudo-instructions, directives, syscalls</td><td>Yes</td><td class="yes">Yes, same behaviour</td></tr>
       <tr><td>Editor, breakpoints, stepping, register and memory views</td><td>Yes</td><td class="yes">Yes</td></tr>
       <tr><td>Command line (<code>java -jar Mars.jar</code> options)</td><td>Yes</td><td class="yes">Yes, same option names</td></tr>
-      <tr><td>Backstepping</td><td>Yes</td><td class="no">No</td></tr>
-      <tr><td>Tools (Bitmap Display, cache simulator, &hellip;)</td><td>Yes</td><td class="no">No</td></tr>
+      <tr><td>Backstepping</td><td>Yes</td><td class="yes">Yes, last 2,000 instructions</td></tr>
+      <tr><td>Tools: Bitmap Display, MMIO keyboard and display, cache and BHT simulators, instruction statistics, memory map, FP representation, Digital Lab Sim</td><td>Yes</td><td class="yes">Yes</td></tr>
+      <tr><td>Mars Bot, Scavenger Hunt, Screen Magnifier</td><td>Yes</td><td class="no">No</td></tr>
       <tr><td>Dialog syscalls (50&ndash;59)</td><td>Dialog boxes</td><td>Print to the console</td></tr>
     </table>
   </section>

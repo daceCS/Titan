@@ -100,6 +100,13 @@ class CPU {
   StopReason run(int64_t maxSteps, bool skipBreakpointAtStart = true);
   std::unordered_set<uint32_t> breakpoints;
 
+  // Decodes the instruction at addr on its own (never fused) without running it.
+  void peek(uint32_t addr, DecodedInst& d) { decodeOne(addr, d); }
+
+  // Delayed branching: when a run stops between a branch and its delay slot,
+  // the next run resumes with this target (pendingPc is the stopped pc).
+  uint32_t pendingPc = 0xffffffffu, pendingNpc = 0;
+
   void setProgramArgs(const std::vector<std::string>& args);
   Syscalls& sys() { return *sys_; }
 

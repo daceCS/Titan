@@ -105,6 +105,50 @@ td.lbl { color: var(--lbl); }
 .inputrow input { flex: 1; font-family: var(--mono); }
 .inputrow.waiting input { border-color: #eab308; box-shadow: 0 0 0 2px #fde04755; }
 .hint { color: var(--muted); font-size: 12px; }
+
+/* tools menu and windows */
+.menuwrap { position: relative; }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 1000; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 4px; min-width: 260px; display: none; }
+.menu.open { display: block; }
+.menu button { display: block; width: 100%; text-align: left; border: none; border-radius: 5px; padding: 6px 10px; background: none; }
+.menu button:hover { background: var(--accent-soft); }
+.menu button small { display: block; color: var(--muted); font-size: 11px; }
+.toolwin { position: fixed; z-index: 500; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 14px 40px rgba(0,0,0,.28); display: flex; flex-direction: column; resize: both; overflow: hidden;
+  min-width: 260px; min-height: 140px; }
+.twhead { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border);
+  background: var(--bg); cursor: move; user-select: none; flex: none; }
+.twhead b { flex: 1; font-size: 12.5px; }
+.twhead button { padding: 0 7px; line-height: 18px; }
+.twbody { flex: 1; overflow: auto; padding: 10px 12px; min-height: 0; }
+.twbody .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
+.twbody label { display: flex; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; }
+.twbody select, .twbody input[type=text] { font-size: 12px; padding: 2px 4px; }
+.twbody table { font-size: 12px; }
+.twbody td, .twbody th { padding: 2px 8px; }
+.bar { height: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; min-width: 80px; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.big { font: 600 20px/1.2 var(--mono); }
+.muted { color: var(--muted); }
+canvas.pix { image-rendering: pixelated; image-rendering: crisp-edges; background: #000; display: block; max-width: 100%; border: 1px solid var(--border); }
+.cgrid { display: grid; gap: 3px; font-family: var(--mono); font-size: 10.5px; }
+.cgrid div { border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; text-align: center; background: var(--bg); white-space: nowrap; overflow: hidden; }
+.cgrid div.v { background: var(--accent-soft); }
+.cgrid div.hit { background: #bbf7d0; color: #14532d; border-color: #22c55e; }
+.cgrid div.miss { background: #fecaca; color: #7f1d1d; border-color: #ef4444; }
+tr.hitrow td { background: #bbf7d0; color: #14532d; } tr.missrow td { background: #fecaca; color: #7f1d1d; }
+.mmiodisp { background: #0b0d10; color: #d1fae5; font: 13px/1.35 var(--mono); padding: 8px; border-radius: 6px; min-height: 120px; white-space: pre-wrap; word-break: break-all; margin: 0 0 8px; overflow: auto; max-height: 260px; }
+.mmiokbd { width: 100%; height: 60px; font-family: var(--mono); resize: vertical; }
+.fpbits { display: flex; gap: 6px; font-family: var(--mono); font-size: 12px; flex-wrap: wrap; }
+.fpbits input { font-family: var(--mono); font-size: 12px; }
+.seg { display: flex; gap: 14px; justify-content: center; margin: 4px 0 12px; }
+.keypad { display: grid; grid-template-columns: repeat(4, 48px); gap: 6px; justify-content: center; }
+.keypad button { height: 40px; font: 600 15px var(--mono); }
+.keypad button.down { background: var(--accent); color: #fff; border-color: var(--accent); }
+.legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 3px; }
+.legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; border: 1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -117,6 +161,7 @@ td.lbl { color: var(--lbl); }
   <button id="btnAsm" title="Assemble (F3)">Assemble<kbd>F3</kbd></button>
   <button id="btnRun" class="primary" title="Run (F5)">Run<kbd>F5</kbd></button>
   <button id="btnStep" title="Step one instruction (F7)">Step<kbd>F7</kbd></button>
+  <button id="btnBack" title="Undo the last instruction (F8)">Backstep<kbd>F8</kbd></button>
   <button id="btnPause" title="Pause (F9)">Pause<kbd>F9</kbd></button>
   <button id="btnReset" title="Reset (F12)">Reset<kbd>F12</kbd></button>
   <label class="inline" title="Run speed">Speed
@@ -128,6 +173,9 @@ td.lbl { color: var(--lbl); }
   <label class="inline">Args <input type="text" id="args" placeholder="program arguments ($a0/$a1)" spellcheck="false"></label>
   <label class="inline" title="Start at the label main"><input type="checkbox" id="optSm" checked>main</label>
   <label class="inline" title="Delayed branching"><input type="checkbox" id="optDb">delayed br.</label>
+  <label class="inline" title="Record the last 2,000 instructions so they can be undone with Backstep. Turn off for full speed."><input type="checkbox" id="optBack" checked>backstep</label>
+  <span class="sep"></span>
+  <span class="menuwrap"><button id="btnTools" title="MARS tools">Tools ▾</button><div class="menu" id="toolsMenu"></div></span>
   <span id="metrics"></span>
   <span id="status">no program</span>
 </header>
@@ -402,7 +450,7 @@ $("btnClear").addEventListener("click", () => {
 document.addEventListener("keydown", e => {
   const k = e.key;
   if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === "s") { e.preventDefault(); save(); return; }
-  const map = {F3: () => assemble(), F5: () => run(false), F7: () => run(true), F9: () => $("btnPause").click(), F12: () => $("btnReset").click()};
+  const map = {F3: () => assemble(), F5: () => run(false), F7: () => run(true), F8: () => backstep(), F9: () => $("btnPause").click(), F12: () => $("btnReset").click()};
   if (map[k]) { e.preventDefault(); map[k](); }
 });
 
@@ -455,6 +503,7 @@ async function refresh() {
   S.prevSt = S.st && S.st.r ? S.st : S.prevSt;
   S.st = st; S.status = st.status;
   renderState();
+  pollTools();
   return st;
 }
 function appendConsole(text) {
@@ -487,6 +536,8 @@ function renderState() {
   const running = st.status === "running" || st.status === "input";
   $("btnRun").disabled = running;
   $("btnStep").disabled = running || st.status === "done" || st.status === "error";
+  $("btnBack").disabled = running || !(st.history > 0);
+  $("btnBack").title = st.history > 0 ? `Undo the last instruction (F8) · ${st.history.toLocaleString()} can be undone` : "Undo the last instruction (F8)";
   $("btnPause").disabled = !running;
   $("btnAsm").disabled = running;
   $("inputRow").classList.toggle("waiting", st.status === "input");
@@ -639,9 +690,398 @@ document.querySelectorAll("[data-btab]").forEach(b => b.addEventListener("click"
 
 window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
+/* ---------- backstep ---------- */
+async function backstep() {
+  if ($("btnBack").disabled) return;
+  try { await post("/api/backstep"); } catch (e) { msg(e.message, "err"); }
+  await refresh();
+}
+$("btnBack").addEventListener("click", backstep);
+async function sendToolFlags() {
+  const open = id => T.wins.has(id);
+  const q = new URLSearchParams({
+    backstep: $("optBack").checked ? 1 : 0,
+    stats: open("counter") || open("stats") ? 1 : 0,
+    cache: open("cache") ? 1 : 0,
+    memmap: open("memmap") ? 1 : 0,
+    bht: open("bht") ? 1 : 0,
+    mmio: open("mmio") ? 1 : 0,
+  });
+  try { await post("/api/tools?" + q); } catch {}
+}
+$("optBack").addEventListener("change", async () => {
+  localStorage.setItem("mips.backstep", $("optBack").checked ? "1" : "0");
+  await sendToolFlags();
+  refresh();
+});
+
+/* ---------- tools ---------- */
+const T = { wins: new Map(), z: 600, data: null, mmioEnd: 0, busy: false, bmBusy: false };
+const pct = (a, b) => b ? (100 * a / b) : 0;
+const fmtPct = (a, b) => pct(a, b).toFixed(1) + "%";
+const BASES = [["0x10000000", "0x10000000 (global data)"], ["0x10008000", "0x10008000 ($gp)"], ["0x10010000", "0x10010000 (static data)"],
+               ["0x10040000", "0x10040000 (heap)"], ["0xffff0000", "0xffff0000 (memory map)"]];
+const opts = (list, sel) => list.map(v => Array.isArray(v) ? `<option value="${v[0]}"${String(v[0]) === String(sel) ? " selected" : ""}>${v[1]}</option>`
+                                                       : `<option${String(v) === String(sel) ? " selected" : ""}>${v}</option>`).join("");
+
+const TOOLS = {
+  bitmap: { title: "Bitmap Display", w: 560, h: 470, desc: "Pixels drawn from a block of memory" },
+  mmio: { title: "Keyboard and Display MMIO Simulator", w: 520, h: 430, desc: "Memory-mapped keyboard and display" },
+  counter: { title: "Instruction Counter", w: 330, h: 230, desc: "Counts R-, I- and J-type instructions" },
+  stats: { title: "Instruction Statistics", w: 380, h: 290, desc: "ALU, jump, branch, memory and other" },
+  cache: { title: "Data Cache Simulator", w: 560, h: 520, desc: "Hit and miss rates for a configurable cache" },
+  memmap: { title: "Memory Reference Visualization", w: 540, h: 520, desc: "Heat map of the memory a program touches" },
+  bht: { title: "BHT Simulator", w: 470, h: 470, desc: "Branch History Table prediction" },
+  fp: { title: "Floating Point Representation", w: 560, h: 360, desc: "IEEE 754 single precision, bit by bit" },
+  lab: { title: "Digital Lab Sim", w: 360, h: 420, desc: "Seven-segment displays and a hex keypad" },
+};
+$("toolsMenu").innerHTML = Object.entries(TOOLS).map(([id, t]) => `<button data-tool="${id}">${t.title}<small>${t.desc}</small></button>`).join("");
+$("btnTools").addEventListener("click", e => { e.stopPropagation(); $("toolsMenu").classList.toggle("open"); });
+document.addEventListener("click", e => { if (!e.target.closest(".menuwrap")) $("toolsMenu").classList.remove("open"); });
+$("toolsMenu").addEventListener("click", e => {
+  const b = e.target.closest("[data-tool]"); if (!b) return;
+  $("toolsMenu").classList.remove("open");
+  openTool(b.dataset.tool);
+});
+
+function openTool(id) {
+  if (T.wins.has(id)) { const w = T.wins.get(id); w.el.style.zIndex = ++T.z; return; }
+  const t = TOOLS[id];
+  const el = document.createElement("div");
+  el.className = "toolwin";
+  const n = T.wins.size;
+  el.style.width = t.w + "px"; el.style.height = t.h + "px";
+  el.style.left = Math.max(10, Math.min(window.innerWidth - t.w - 10, 120 + n * 28)) + "px";
+  el.style.top = Math.max(50, Math.min(window.innerHeight - t.h - 10, 70 + n * 28)) + "px";
+  el.style.zIndex = ++T.z;
+  el.innerHTML = `<div class="twhead"><b>${t.title}</b><button class="twreset" title="Reset the tool's counters">Reset</button><button class="twclose" title="Close">✕</button></div><div class="twbody"></div>`;
+  document.body.appendChild(el);
+  const body = el.querySelector(".twbody");
+  const w = { id, el, body, state: {} };
+  T.wins.set(id, w);
+  el.addEventListener("mousedown", () => el.style.zIndex = ++T.z);
+  const head = el.querySelector(".twhead");
+  head.addEventListener("mousedown", e => {
+    if (e.target.closest("button")) return;
+    const sx = e.clientX, sy = e.clientY, ox = el.offsetLeft, oy = el.offsetTop;
+    const mv = ev => { el.style.left = Math.max(0, ox + ev.clientX - sx) + "px"; el.style.top = Math.max(0, oy + ev.clientY - sy) + "px"; };
+    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+    e.preventDefault();
+  });
+  el.querySelector(".twclose").addEventListener("click", () => closeTool(id));
+  el.querySelector(".twreset").addEventListener("click", async () => { await resetTool(id); });
+  BUILD[id](w);
+  sendToolFlags().then(pollTools);
+}
+function closeTool(id) {
+  const w = T.wins.get(id); if (!w) return;
+  if (id === "lab") post("/api/lab/key?k=-1");
+  w.el.remove(); T.wins.delete(id);
+  sendToolFlags();
+}
+async function resetTool(id) {
+  const map = { counter: "stats", stats: "stats", cache: "cache", memmap: "memmap", bht: "bht", mmio: "mmio" };
+  if (map[id]) {
+    const extra = id === "cache" ? "&" + cacheQuery(T.wins.get("cache")) : id === "bht" ? "&" + bhtQuery(T.wins.get("bht")) : "";
+    await post("/api/toolcfg?tool=" + map[id] + extra);
+    if (id === "mmio") { T.wins.get("mmio").body.querySelector(".mmiodisp").textContent = ""; }
+  }
+  if (id === "lab") { T.labKey = -1; post("/api/lab/key?k=-1"); }
+  pollTools();
+}
+
+// Called after every state refresh, so tools follow the program as it runs.
+async function pollTools() {
+  if (!T.wins.size) return;
+  if (T.wins.has("bitmap")) drawBitmap();
+  if (T.wins.has("fp")) T.wins.get("fp").update();
+  const needData = ["counter", "stats", "cache", "memmap", "bht", "mmio", "lab"].some(k => T.wins.has(k));
+  if (!needData || T.busy) return;
+  T.busy = true;
+  try {
+    const mm = T.wins.get("memmap");
+    const q = new URLSearchParams({ mmio: T.mmioEnd });
+    if (mm) { const g = memmapGeom(mm); q.set("mbase", g.base); q.set("munits", g.cols * g.rows); q.set("mwords", g.unitWords); }
+    const d = await api("/api/tooldata?" + q);
+    T.data = d;
+    for (const [id, w] of T.wins) if (w.data) w.data(d);
+    T.mmioEnd = d.mmioEnd;
+  } catch {} finally { T.busy = false; }
+}
+
+const BUILD = {};
+
+/* Bitmap Display */
+BUILD.bitmap = w => {
+  w.body.innerHTML = `<div class="row">
+    <label>Unit width <select data-k="uw">${opts([1, 2, 4, 8, 16, 32], 1)}</select></label>
+    <label>Unit height <select data-k="uh">${opts([1, 2, 4, 8, 16, 32], 1)}</select></label>
+    <label>Display width <select data-k="dw">${opts([64, 128, 256, 512, 1024], 512)}</select></label>
+    <label>Display height <select data-k="dh">${opts([64, 128, 256, 512, 1024], 256)}</select></label>
+    <label>Base address <select data-k="base">${opts(BASES, "0x10010000")}</select></label></div>
+    <canvas class="pix"></canvas>
+    <p class="muted" style="margin:6px 0 0;font-size:11px">Each unit is one word: 0x00RRGGBB. Memory is read from the base address, row by row.</p>`;
+  w.body.querySelectorAll("select").forEach(s => s.addEventListener("change", drawBitmap));
+};
+async function drawBitmap() {
+  const w = T.wins.get("bitmap"); if (!w || T.bmBusy) return;
+  const g = k => +w.body.querySelector(`[data-k=${k}]`).value;
+  const cols = Math.max(1, g("dw") / g("uw") | 0), rows = Math.max(1, g("dh") / g("uh") | 0);
+  const base = Number(w.body.querySelector("[data-k=base]").value);
+  const cv = w.body.querySelector("canvas");
+  if (cv.width !== cols || cv.height !== rows) { cv.width = cols; cv.height = rows; }
+  cv.style.width = g("dw") + "px"; cv.style.aspectRatio = `${g("dw")} / ${g("dh")}`;
+  T.bmBusy = true;
+  try {
+    const r = await fetch(`/api/bitmap?addr=${base}&words=${cols * rows}`);
+    const words = new Uint32Array(await r.arrayBuffer());
+    const ctx = cv.getContext("2d");
+    const img = ctx.createImageData(cols, rows);
+    const px = img.data;
+    for (let i = 0; i < words.length; i++) {
+      const v = words[i];
+      px[4 * i] = (v >>> 16) & 255; px[4 * i + 1] = (v >>> 8) & 255; px[4 * i + 2] = v & 255; px[4 * i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  } catch {} finally { T.bmBusy = false; }
+}
+
+/* Keyboard and Display MMIO Simulator */
+BUILD.mmio = w => {
+  w.body.innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:4px">DISPLAY: characters the program writes to the transmitter data register 0xffff000c</div>
+    <pre class="mmiodisp"></pre>
+    <div class="muted" style="font-size:11px;margin-bottom:4px">KEYBOARD: click here and type. Each key goes to the receiver data register 0xffff0004 (ready bit in 0xffff0000).</div>
+    <textarea class="mmiokbd" spellcheck="false" placeholder="Type here"></textarea>
+    <div class="muted q" style="font-size:11px;margin-top:4px"></div>`;
+  const kbd = w.body.querySelector(".mmiokbd");
+  kbd.addEventListener("keydown", e => {
+    let ch = null;
+    if (e.key === "Enter") ch = "\n";
+    else if (e.key === "Backspace") ch = "\b";
+    else if (e.key === "Tab") ch = "\t";
+    else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) ch = e.key;
+    if (ch === null) return;
+    if (ch === "\b" || ch === "\t") e.preventDefault();
+    post("/api/mmio/key", ch).then(() => { pollTools(); });
+  });
+  w.data = d => {
+    const disp = w.body.querySelector(".mmiodisp");
+    if (d.mmioFrom !== T.mmioEnd) disp.textContent = "";
+    if (d.mmio) { disp.textContent += d.mmio; disp.scrollTop = disp.scrollHeight; }
+    w.body.querySelector(".q").textContent = d.mmioQueued ? `${d.mmioQueued} key(s) waiting for the program` : "";
+  };
+};
+
+/* Instruction Counter */
+BUILD.counter = w => {
+  w.data = d => {
+    const s = d.stats;
+    const line = (name, v) => `<tr><td>${name}</td><td style="text-align:right">${v.toLocaleString()}</td><td>${fmtPct(v, s.total)}</td><td><div class="bar"><i style="width:${pct(v, s.total)}%"></i></div></td></tr>`;
+    w.body.innerHTML = `<div class="big">${s.total.toLocaleString()}</div><div class="muted" style="margin-bottom:8px">instructions executed</div>
+      <table>${line("R-type", s.r)}${line("I-type", s.i)}${line("J-type", s.j)}</table>`;
+  };
+  w.body.innerHTML = `<p class="muted">Run the program to count instructions.</p>`;
+};
+
+/* Instruction Statistics */
+BUILD.stats = w => {
+  w.data = d => {
+    const s = d.stats;
+    const rows = [["ALU", s.alu], ["Jump", s.jump], ["Branch", s.branch], ["Memory", s.memory], ["Other", s.other]];
+    w.body.innerHTML = `<table><tr><th>Type</th><th style="text-align:right">Count</th><th></th><th></th></tr>` +
+      rows.map(([n, v]) => `<tr><td>${n}</td><td style="text-align:right">${v.toLocaleString()}</td><td>${fmtPct(v, s.total)}</td><td><div class="bar"><i style="width:${pct(v, s.total)}%"></i></div></td></tr>`).join("") +
+      `<tr><td><b>Total</b></td><td style="text-align:right"><b>${s.total.toLocaleString()}</b></td><td></td><td></td></tr></table>`;
+  };
+  w.body.innerHTML = `<p class="muted">Run the program to collect statistics.</p>`;
+};
+
+/* Data Cache Simulator */
+function cacheQuery(w) {
+  const g = k => w.body.querySelector(`[data-k=${k}]`).value;
+  return new URLSearchParams({ placement: g("placement"), replace: g("replace"), blocks: g("blocks"), blockWords: g("blockWords"), setSize: g("setSize") }).toString();
+}
+BUILD.cache = w => {
+  w.body.innerHTML = `<div class="row">
+    <label>Placement <select data-k="placement">${opts([[0, "Direct mapping"], [1, "Fully associative"], [2, "N-way set associative"]], 0)}</select></label>
+    <label>Replacement <select data-k="replace">${opts([[0, "LRU"], [1, "Random"]], 0)}</select></label>
+    <label>Set size (blocks) <select data-k="setSize" disabled>${opts([1, 2, 4, 8, 16, 32, 64, 128, 256], 2)}</select></label></div>
+    <div class="row"><label>Number of blocks <select data-k="blocks">${opts([1, 2, 4, 8, 16, 32, 64, 128, 256], 8)}</select></label>
+    <label>Block size (words) <select data-k="blockWords">${opts([1, 2, 4, 8, 16, 32, 64], 4)}</select></label>
+    <span class="muted csize"></span></div>
+    <div class="row cstats"></div><div class="cgrid"></div>`;
+  const apply = async () => {
+    const pl = w.body.querySelector("[data-k=placement]").value;
+    w.body.querySelector("[data-k=setSize]").disabled = pl !== "2";
+    await post("/api/toolcfg?tool=cache&" + cacheQuery(w));
+    pollTools();
+  };
+  w.body.querySelectorAll("select").forEach(s => s.addEventListener("change", apply));
+  apply();
+  w.data = d => {
+    const c = d.cache;
+    w.body.querySelector(".csize").textContent = `Cache size: ${(c.blocks * c.blockWords * 4).toLocaleString()} bytes · ${c.sets} set(s) of ${c.setSize}`;
+    w.body.querySelector(".cstats").innerHTML =
+      `<span>Accesses <b>${c.accesses.toLocaleString()}</b></span><span>Hits <b>${c.hits.toLocaleString()}</b></span><span>Misses <b>${c.misses.toLocaleString()}</b></span>` +
+      `<span>Hit rate <b>${fmtPct(c.hits, c.accesses)}</b></span><div class="bar" style="flex:1"><i style="width:${pct(c.hits, c.accesses)}%;background:#22c55e"></i></div>`;
+    const cols = Math.min(8, c.setSize > 1 ? c.setSize : 8);
+    const grid = w.body.querySelector(".cgrid");
+    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(52px, 1fr))`;
+    grid.innerHTML = c.table.map(([v, tag], i) => {
+      const cls = i === c.last ? (c.lastHit ? "hit" : "miss") : v ? "v" : "";
+      return `<div class="${cls}" title="block ${i}, set ${Math.floor(i / c.setSize)}">${v ? "tag " + tag.toString(16) : "empty"}</div>`;
+    }).join("");
+  };
+};
+
+/* Memory Reference Visualization */
+const HEAT = [[0, "transparent"], [1, "#2563eb"], [2, "#06b6d4"], [3, "#22c55e"], [5, "#eab308"], [10, "#f97316"], [20, "#ef4444"]];
+function heat(n) { let c = HEAT[0][1]; for (const [t, col] of HEAT) if (n >= t) c = col; return c; }
+function memmapGeom(w) {
+  const g = k => w.body.querySelector(`[data-k=${k}]`).value;
+  const px = +g("px"), dw = +g("dw"), dh = +g("dh");
+  return { base: Number(g("base")), unitWords: +g("uw"), px, cols: Math.max(1, dw / px | 0), rows: Math.max(1, dh / px | 0), dw, dh };
+}
+BUILD.memmap = w => {
+  w.body.innerHTML = `<div class="row">
+    <label>Words per unit <select data-k="uw">${opts([1, 2, 4, 8, 16, 32], 1)}</select></label>
+    <label>Unit size (pixels) <select data-k="px">${opts([4, 8, 16, 32], 8)}</select></label>
+    <label>Width <select data-k="dw">${opts([64, 128, 256, 512], 256)}</select></label>
+    <label>Height <select data-k="dh">${opts([64, 128, 256, 512], 256)}</select></label>
+    <label>Base address <select data-k="base">${opts(BASES, "0x10010000")}</select></label></div>
+    <canvas class="pix" style="background:var(--bg)"></canvas>
+    <div class="legend" style="margin-top:6px">Accesses: ${HEAT.slice(1).map(([t, c]) => `<span><i style="background:${c}"></i>${t}+</span>`).join("")}</div>
+    <div class="muted mminfo" style="font-size:11px;margin-top:4px"></div>`;
+  w.body.querySelectorAll("select").forEach(s => s.addEventListener("change", pollTools));
+  const cv = w.body.querySelector("canvas");
+  cv.addEventListener("mousemove", e => {
+    const g = memmapGeom(w), r = cv.getBoundingClientRect();
+    const col = Math.floor((e.clientX - r.left) / r.width * g.cols), row = Math.floor((e.clientY - r.top) / r.height * g.rows);
+    const u = row * g.cols + col, a = (g.base + u * g.unitWords * 4) >>> 0;
+    const n = w.counts ? w.counts[u] : 0;
+    w.body.querySelector(".mminfo").textContent = `${hex(a)}: ${n || 0} access${n === 1 ? "" : "es"}`;
+  });
+  w.data = d => {
+    const g = memmapGeom(w);
+    const m = d.memmap; w.counts = m.counts;
+    cv.width = g.dw; cv.height = g.dh; cv.style.width = g.dw + "px";
+    const ctx = cv.getContext("2d");
+    ctx.clearRect(0, 0, g.dw, g.dh);
+    m.counts.forEach((n, i) => {
+      if (!n) return;
+      ctx.fillStyle = heat(n);
+      ctx.fillRect((i % g.cols) * g.px, Math.floor(i / g.cols) * g.px, g.px, g.px);
+    });
+    if (g.px >= 8) {
+      ctx.strokeStyle = "rgba(127,127,127,.25)";
+      for (let x = 0; x <= g.dw; x += g.px) { ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, g.dh); ctx.stroke(); }
+      for (let y = 0; y <= g.dh; y += g.px) { ctx.beginPath(); ctx.moveTo(0, y + .5); ctx.lineTo(g.dw, y + .5); ctx.stroke(); }
+    }
+  };
+};
+
+/* BHT Simulator */
+function bhtQuery(w) {
+  const g = k => w.body.querySelector(`[data-k=${k}]`).value;
+  return new URLSearchParams({ entries: g("entries"), bits: g("bits"), init: g("init") }).toString();
+}
+BUILD.bht = w => {
+  w.body.innerHTML = `<div class="row">
+    <label>Entries <select data-k="entries">${opts([8, 16, 32], 8)}</select></label>
+    <label>History <select data-k="bits">${opts([[1, "1 bit"], [2, "2 bits"]], 1)}</select></label>
+    <label>Initial prediction <select data-k="init">${opts([[0, "Not taken"], [1, "Taken"]], 0)}</select></label></div>
+    <div class="row bstats"></div><table class="btab"></table>`;
+  const apply = async () => { await post("/api/toolcfg?tool=bht&" + bhtQuery(w)); pollTools(); };
+  w.body.querySelectorAll("select").forEach(s => s.addEventListener("change", apply));
+  apply();
+  w.data = d => {
+    const b = d.bht, tot = b.correct + b.wrong;
+    w.body.querySelector(".bstats").innerHTML = `<span>Branches <b>${tot.toLocaleString()}</b></span><span>Correct <b>${b.correct.toLocaleString()}</b></span>` +
+      `<span>Wrong <b>${b.wrong.toLocaleString()}</b></span><span>Accuracy <b>${fmtPct(b.correct, tot)}</b></span>`;
+    w.body.querySelector(".btab").innerHTML = `<tr><th>Index</th><th>History</th><th>Prediction</th><th>Correct</th><th>Wrong</th><th>Accuracy</th></tr>` +
+      b.table.map(([st, p, c, x], i) => `<tr class="${i === b.last ? (b.lastCorrect ? "hitrow" : "missrow") : ""}"><td>${i}</td>` +
+        `<td>${st.toString(2).padStart(b.bits, "0")}</td><td>${p ? "Taken" : "Not taken"}</td><td>${c}</td><td>${x}</td><td>${c + x ? fmtPct(c, c + x) : ""}</td></tr>`).join("");
+  };
+};
+
+/* Floating Point Representation */
+BUILD.fp = w => {
+  w.body.innerHTML = `<div class="row"><label>Register <select data-k="reg"><option value="">(none)</option>${Array.from({length: 32}, (_, i) => `<option value="${i}">$f${i}</option>`).join("")}</select></label>
+    <button class="fpwrite" title="Write this value into the register (program must be stopped)">Write to register</button></div>
+    <div class="row"><label>Decimal <input type="text" data-k="dec" style="width:220px"></label><label>Hex <input type="text" data-k="hex" style="width:110px"></label></div>
+    <div class="fpbits"><label>Sign <input type="text" data-k="s" maxlength="1" style="width:24px"></label>
+      <label>Exponent <input type="text" data-k="e" maxlength="8" style="width:84px"></label>
+      <label>Fraction <input type="text" data-k="f" maxlength="23" style="width:210px"></label></div>
+    <p class="fpexpl" style="font-family:var(--mono);font-size:12px;margin:10px 0 0"></p>`;
+  const q = k => w.body.querySelector(`[data-k=${k}]`);
+  let bits = 0;
+  const show = (from) => {
+    if (from !== "dec") q("dec").value = String(asFloat(bits));
+    if (from !== "hex") q("hex").value = hex(bits);
+    const b = (bits >>> 0).toString(2).padStart(32, "0");
+    if (from !== "bits") { q("s").value = b[0]; q("e").value = b.slice(1, 9); q("f").value = b.slice(9); }
+    const s = bits >>> 31, e = (bits >>> 23) & 255, f = bits & 0x7fffff;
+    let ex;
+    if (e === 255) ex = f ? "exponent all ones, fraction ≠ 0: NaN" : `exponent all ones, fraction 0: ${s ? "−" : "+"}Infinity`;
+    else if (e === 0) ex = `(−1)^${s} × 0.${f.toString(2).padStart(23, "0").replace(/0+$/, "") || "0"} × 2^−126 (subnormal) = ${asFloat(bits)}`;
+    else ex = `(−1)^${s} × 1.${f.toString(2).padStart(23, "0").replace(/0+$/, "") || "0"}₂ × 2^(${e} − 127) = ${asFloat(bits)}`;
+    w.body.querySelector(".fpexpl").textContent = ex;
+  };
+  q("dec").addEventListener("input", () => { const v = parseFloat(q("dec").value); if (!Number.isNaN(v) || /nan/i.test(q("dec").value)) { f32[0] = /nan/i.test(q("dec").value) ? NaN : v; bits = u32[0]; show("dec"); } });
+  q("hex").addEventListener("input", () => { const t = q("hex").value.replace(/^0x/i, ""); if (/^[0-9a-f]{1,8}$/i.test(t)) { bits = parseInt(t, 16) >>> 0; show("hex"); } });
+  for (const k of ["s", "e", "f"]) q(k).addEventListener("input", () => {
+    const b = q("s").value.padEnd(1, "0") + q("e").value.padEnd(8, "0") + q("f").value.padEnd(23, "0");
+    if (/^[01]{32}$/.test(b)) { bits = parseInt(b, 2) >>> 0; show("bits"); }
+  });
+  q("reg").addEventListener("change", () => w.update(true));
+  w.body.querySelector(".fpwrite").addEventListener("click", async () => {
+    const r = q("reg").value;
+    if (r === "") { msg("Choose a register in the Floating Point Representation tool first.", "err"); return; }
+    try { await post(`/api/setfreg?i=${r}&bits=${bits}`); await refresh(); } catch (e) { msg("Could not write $f" + r + ": " + e.message, "err"); switchBottom("messages"); }
+  });
+  w.update = (force) => {
+    const r = q("reg").value;
+    if (r === "" || !S.st || !S.st.f) return;
+    if (!force && w.body.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+    if (force || bits !== (S.st.f[+r] >>> 0)) { bits = S.st.f[+r] >>> 0; show(); }
+  };
+  f32[0] = 1.5; bits = u32[0]; show();
+};
+
+/* Digital Lab Sim */
+const SEG = { a: "M10 4h30l-4 6H14z", b: "M42 6l4 4v28l-4 4-5-5V12z", c: "M42 46l4 4v28l-4 4-5-5V51z", d: "M10 84h30l-4-6H14z",
+              e: "M8 46l-4 4v28l4 4 5-5V51z", f: "M8 6l-4 4v28l4 4 5-5V12z", g: "M10 44h30l-4 4H14l-4-4z" };
+function sevenSeg(v) {
+  const on = c => "#ef4444", off = "rgba(127,127,127,.18)";
+  return `<svg width="58" height="96" viewBox="0 0 54 92" style="background:#111;border-radius:6px">` +
+    ["a", "b", "c", "d", "e", "f", "g"].map((k, i) => `<path d="${SEG[k]}" fill="${(v >> i) & 1 ? on() : off}"/>`).join("") +
+    `<circle cx="49" cy="84" r="3" fill="${(v >> 7) & 1 ? "#ef4444" : off}"/></svg>`;
+}
+BUILD.lab = w => {
+  T.labKey = -1;
+  w.body.innerHTML = `<div class="seg"><div class="left"></div><div class="right"></div></div>
+    <div class="keypad">${[..."0123456789abcdef"].map((k, i) => `<button data-key="${i}">${k}</button>`).join("")}</div>
+    <p class="muted" style="font-size:11px;margin:10px 0 0">Displays: byte at 0xffff0011 (left) and 0xffff0010 (right), bit 0 = segment a … bit 6 = g, bit 7 = dot.
+    Keypad: write a row mask (1, 2, 4, 8) to 0xffff0012, read the key code from 0xffff0014 (0 = none, key 0 = 0x11 … key f = 0x88). Click a key to press it, again to release.</p>`;
+  w.body.querySelector(".keypad").addEventListener("click", e => {
+    const b = e.target.closest("[data-key]"); if (!b) return;
+    const k = +b.dataset.key;
+    T.labKey = T.labKey === k ? -1 : k;
+    w.body.querySelectorAll("[data-key]").forEach(x => x.classList.toggle("down", +x.dataset.key === T.labKey));
+    post("/api/lab/key?k=" + T.labKey);
+  });
+  w.data = d => {
+    w.body.querySelector(".right").innerHTML = sevenSeg(d.lab[0]);
+    w.body.querySelector(".left").innerHTML = sevenSeg(d.lab[1]);
+  };
+  w.data({ lab: [0, 0] });
+};
+
 /* ---------- start ---------- */
 (async () => {
   try {
+    $("optBack").checked = localStorage.getItem("mips.backstep") !== "0";
+    await sendToolFlags();
     S.config = await api("/api/config");
     await loadFileList();
     if (S.config.initial) await openFile(S.config.initial);
