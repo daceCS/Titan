@@ -74,6 +74,8 @@ td.no { color: #f87171; }
 td:first-child { color: var(--muted); }
 .note { color: var(--muted); font-size: 14px; margin-top: 12px; }
 .bench-h { font-size: 22px; margin: 44px 0 8px; }
+.bench-isa { font-size: 17px; margin: 28px 0 10px; }
+.bench-isa span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
 table.bench td span { display: block; color: var(--muted); font-size: 13px; }
 table.bench td:first-child { color: var(--text); }
 table.bench .r { text-align: right; white-space: nowrap; }
@@ -168,8 +170,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       (359 million instructions in 0.9 s). The MARS figure is a typical rate, not measured on the same machine.</p>
 
     <h3 id="benchmarks" class="bench-h">Benchmarks</h3>
-    <p class="sub">Four programs, run on Titan and on <a href="https://github.com/specy/mars">@specy/mips</a>,
-      which is MARS's own Java code compiled to JavaScript. Both printed the same results on every program.</p>
+    <p class="sub">The same programs, run on Titan and on Specy's JavaScript simulators for each instruction set
+      they share. Both sides printed the same results wherever both finished.</p>
+    <h4 class="bench-isa">MIPS <span>vs. <a href="https://github.com/specy/mars">@specy/mips</a> 4.3.0, MARS's own Java code compiled to JavaScript</span></h4>
     <div class="table-scroll"><table class="bench">
       <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/mips</th><th class="r">Titan is</th></tr>
       <tr><td><b>Integer loop</b><span>ALU operations and a branch</span></td><td class="r">100.0M</td>
@@ -181,10 +184,37 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <tr><td><b>Floating point</b><span>double-precision integration of &pi;</span></td><td class="r">70.0M</td>
         <td class="r yes">0.092 s<span>765M/s</span></td><td class="r">9.62 s<span>7.3M/s</span></td><td class="r x">105&times; faster</td></tr>
     </table></div>
-    <p class="note">Measured on an Apple M5. Titan command line (<code>titan nc sm stats</code>), median of three runs;
-      the same speed with <code>nofuse</code>, so these numbers come from the plain interpreter. @specy/mips 4.3.0 ran once
-      per program in Chromium's V8 with its undo history off, its fastest mode; with undo on it ran at 8&ndash;11M/s.
-      The programs and both harnesses are in <a class="repo-path" data-path="bench" href="#">bench/</a>.</p>
+
+    <h4 class="bench-isa">RISC-V <span>vs. <a href="https://github.com/specy/rars">@specy/risc-v</a> 4.3.0, RARS compiled to JavaScript; one source file runs on both</span></h4>
+    <div class="table-scroll"><table class="bench">
+      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/risc-v</th><th class="r">Titan is</th></tr>
+      <tr><td><b>Integer loop</b></td><td class="r">100.0M</td>
+        <td class="r yes">0.145 s<span>690M/s</span></td><td class="r">6.05 s<span>16.5M/s</span></td><td class="r x">42&times; faster</td></tr>
+      <tr><td><b>Sieve</b></td><td class="r">199.5M</td>
+        <td class="r yes">0.767 s<span>260M/s</span></td><td class="r">11.36 s<span>17.6M/s</span></td><td class="r x">15&times; faster</td></tr>
+      <tr><td><b>Recursive fib(30)</b></td><td class="r">25.6M</td>
+        <td class="r yes">0.173 s<span>148M/s</span></td><td class="r">2.81 s<span>9.1M/s</span></td><td class="r x">16&times; faster</td></tr>
+    </table></div>
+
+    <h4 class="bench-isa">x86 <span>vs. <a href="https://github.com/specy/x86-js">@specy/x86</a> 7.0.0, the blink x86-64 emulator compiled to WebAssembly</span></h4>
+    <div class="table-scroll"><table class="bench">
+      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/x86</th><th class="r">Titan is</th></tr>
+      <tr><td><b>Integer loop</b></td><td class="r">140.0M</td>
+        <td class="r yes">0.471 s<span>297M/s</span></td><td class="r">&asymp;2.3 s<span>60M/s, stopped at 100M</span></td><td class="r x">~5&times; faster</td></tr>
+      <tr><td><b>Sieve</b></td><td class="r">177.8M</td>
+        <td class="r yes">0.975 s<span>182M/s</span></td><td class="r">&asymp;3 s<span>~59M/s, stopped in pass 3</span></td><td class="r x">~3&times; faster</td></tr>
+      <tr><td><b>Recursive fib(30)</b></td><td class="r">20.2M</td>
+        <td class="r yes">0.144 s<span>140M/s</span></td><td class="r">0.369 s<span>55M/s</span></td><td class="r x">2.6&times; faster</td></tr>
+    </table></div>
+
+    <p class="note">Measured on an Apple M5. Titan command line (<code>titan nc sm stats</code>), median of three runs for MIPS
+      and five for RISC-V and x86. MIPS runs the same speed with <code>nofuse</code>, so its numbers come from the plain
+      interpreter; RISC-V and x86 run on Unicorn, and their times vary more from run to run. Specy's packages ran once per
+      program in Chromium's V8, MIPS and RISC-V with their undo history off, their fastest mode (with undo on, @specy/mips
+      ran at 8&ndash;11M/s). @specy/x86 stops a program after about 1.7 s of CPU time, so its loop and sieve rates are
+      measured up to that point and their totals estimated. Titan's x86 target is 32-bit and @specy/x86 is x86-64: the
+      programs use the same 32-bit instructions on both. The programs and both harnesses are in
+      <a class="repo-path" data-path="bench" href="#">bench/</a>.</p>
   </section>
 
   <section id="features">
