@@ -101,7 +101,6 @@ test: build/titan build/trace_test $(if $(UCFLAGS),build/target_test)
 	./tests/run_tests.sh
 	./tests/fuse/check.sh
 	./tests/trace_check.sh
-	./tests/person_detect/check.sh
 	$(if $(UCFLAGS),./build/target_test)
 
 clean:

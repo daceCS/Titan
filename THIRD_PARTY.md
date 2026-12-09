@@ -7,14 +7,6 @@ Titan itself is licensed under GPL-2.0-or-later (see LICENSE).
 - **MARS** (MIPS Assembler and Runtime Simulator), by Pete Sanderson and Kenneth Vollmar,
   MIT license. Titan reimplements MARS's behaviour and contains no MARS code.
 
-## Data
-
-- **`examples/person_detect.bin`** is derived from the person-detection model in
-  [TensorFlow Lite Micro](https://github.com/tensorflow/tflite-micro) (Apache 2.0), exported
-  by `tools/export_person_detect.py`. Apache 2.0 is not compatible with GPLv2-only; it is
-  model data rather than linked code, but confirm this is acceptable before distributing,
-  or retrain or re-source the model.
-
 ## Libraries (optional; linked statically when present at build time)
 
 | Project | License | Use |

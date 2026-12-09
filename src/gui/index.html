@@ -2337,7 +2337,7 @@ BUILD.camera = w => {
   <canvas class="pix campix" style="width:256px;height:256px;image-rendering:pixelated;background:#000"></canvas>
   <video class="camvid" playsinline muted style="display:none"></video>
   <div class="muted caminfo" style="margin:6px 0 0;font-size:11px;min-height:15px">Camera off</div>
-  <p class="muted" style="margin:4px 0 0;font-size:11px">Each pixel is one word (0x00RRGGBB), row by row. Read 0xffff0030: bit 0 = 1 when a new frame was just copied to the frame address, bit 1 = 1 while the camera streams. Width at 0xffff0034, height at 0xffff0038. Frame address at 0xffff003c (write to change it; default 0x10010000, the Bitmap Display base, so the Bitmap Display shows the live picture). Examples: camera.asm (a teachable recognizer) and person_detect.asm (a neural network that detects people).</p>`;
+  <p class="muted" style="margin:4px 0 0;font-size:11px">Each pixel is one word (0x00RRGGBB), row by row. Read 0xffff0030: bit 0 = 1 when a new frame was just copied to the frame address, bit 1 = 1 while the camera streams. Width at 0xffff0034, height at 0xffff0038. Frame address at 0xffff003c (write to change it; default 0x10010000, the Bitmap Display base, so the Bitmap Display shows the live picture). Example: camera.asm (a teachable recognizer).</p>`;
   const $q = s => w.body.querySelector(s);
   const cv = $q(".campix"), vid = $q(".camvid"), info = $q(".caminfo"), btn = $q(".camstart");
   const work = document.createElement("canvas");

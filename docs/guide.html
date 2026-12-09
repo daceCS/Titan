@@ -103,7 +103,6 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--borde
   <a href="#other-tools">Other tools</a>
   <b>Image recognition</b>
   <a href="#recognizer">Teachable recognizer</a>
-  <a href="#person">Person detection (neural network)</a>
   <a href="#own-model">Using your own model</a>
   <b>AI</b>
   <a href="#chat">AI Chat</a>
@@ -121,7 +120,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--borde
 <p class="lead">Titan is a MARS-compatible MIPS32 assembler, simulator and IDE for macOS and Windows. It runs MARS
 programs unchanged, about 100 times faster, with a 1.7 GiB heap, MARS's tools, a webcam for image
 recognition, and coding agents built in. This guide covers everything in the app, from your first
-program to running a neural network in MIPS.</p>
+program to image recognition with the webcam.</p>
 
 <!-- ============================================================ -->
 <h2 id="install">Install</h2>
@@ -317,53 +316,6 @@ are analysing it. These copies are not recorded for Backstep. Poll in a loop as 
 192-number fingerprint. Recognising means finding the saved fingerprint closest to the current one (nearest neighbour,
 sum of absolute differences). It tells things apart by colour and layout, not shape, so keep the background and lighting steady.</p>
 
-<h2 id="person">Image recognition: person detection (a neural network)</h2>
-<p><code>examples/person_detect.asm</code> runs a real convolutional neural network, entirely in MIPS integer instructions:
-TensorFlow Lite Micro's person-detection model, which answers "is there a person in the picture?".</p>
-<table>
-  <tr><th></th><th></th></tr>
-  <tr><td>Model</td><td>MobileNet V1 0.25, int8, from <a href="https://github.com/tensorflow/tflite-micro/tree/main/tensorflow/lite/micro/examples/person_detection">TensorFlow Lite Micro</a> (Apache 2.0)</td></tr>
-  <tr><td>Input</td><td>96 × 96 grayscale</td></tr>
-  <tr><td>Size</td><td>29 layers, 243 KB of weights (<code>person_detect.bin</code>), 7.2 million multiply-adds per picture</td></tr>
-  <tr><td>Speed</td><td>about 122 million MIPS instructions per picture: roughly 0.12 s at full speed (8 pictures a second)</td></tr>
-  <tr><td>Accuracy</td><td>bit-for-bit identical to TensorFlow Lite: it uses the same fixed-point arithmetic as TensorFlow Lite's reference kernels</td></tr>
-</table>
-<h3>Run it on the camera</h3>
-<ol>
-  <li>Make sure <code>person_detect.bin</code> is in the open folder (it is copied into the workspace with the examples).</li>
-  <li>Open <code>person_detect.asm</code> and <b>untick backstep</b>.</li>
-  <li><b>Tools ▸ Camera</b>: frame size <b>96 × 96</b>, <b>Start camera</b>.</li>
-  <li>Optional: <b>Bitmap Display</b> with unit 4 × 4, display <b>384 × 384</b>, base <code>0x10010000</code>.</li>
-  <li>Assemble and Run. It prints <code>PERSON detected (94%)</code> or <code>no person (12%)</code> when the answer changes,
-    and draws the score as a bar under the picture: green for a person, red otherwise.</li>
-</ol>
-<h3>Run it on one picture</h3>
-<pre><code>titan nc person_detect.asm pa picture.raw    <span class="c"># 96 x 96 grayscale bytes (9,216 bytes)</span>
-<span class="c"># Loading person_detect.bin</span>
-<span class="c"># Model loaded: 29 layers, 242956 bytes</span>
-<span class="c"># logits: -112 110</span>
-<span class="c"># person score: 94%</span></code></pre>
-<p>A second argument gives another model file. In the IDE, put the arguments in the <b>Args</b> box.</p>
-<h3>How the MIPS network works</h3>
-<ul>
-  <li><code>person_detect.bin</code> is a list of layers of three kinds: convolution, depthwise convolution and average pooling.
-    Each carries its weights (int8), biases (int32), and per-channel fixed-point multipliers and shifts.</li>
-  <li>Each convolution adds up <i>(input + input offset) × weight</i> over its window into a 32-bit sum, then scales the sum
-    back to 8 bits with the multiplier (<code>mbqm</code>, TensorFlow Lite's <i>MultiplyByQuantizedMultiplier</i>), adds the output
-    offset and clamps (ReLU6). Two buffers alternate as each layer's input and output.</li>
-  <li>The two final numbers (logits) become a probability with a softmax, computed on the FPU.</li>
-</ul>
-<p><code>make test</code> checks the MIPS logits for TensorFlow Lite Micro's two test pictures against TensorFlow Lite's.</p>
-
-<h3 id="own-model">Using your own model</h3>
-<p><code>tools/export_person_detect.py</code> turns a <code>.tflite</code> file into the <code>.bin</code> format. It supports int8 models
-built from <code>CONV_2D</code>, <code>DEPTHWISE_CONV_2D</code> and <code>AVERAGE_POOL_2D</code> layers (plus a final reshape and softmax)
-with a 96 × 96 × 1 input: other MobileNet V1 variants trained for two classes work as they are.</p>
-<pre><code>pip install numpy tflite
-python3 tools/export_person_detect.py my_model.tflite my_model.bin
-titan nc person_detect.asm pa picture.raw my_model.bin</code></pre>
-<p>The script also holds a NumPy reference of the integer inference, handy for checking a change to the MIPS code.</p>
-
 <!-- ============================================================ -->
 <h2 id="chat">AI Chat</h2>
 <p>Click the speech-bubble icon in the activity bar (in the Mac app also <b>View ▸ AI Chat</b>, <kbd>⌃</kbd><kbd>⌘</kbd><kbd>I</kbd>) and choose a coding agent.
@@ -480,9 +432,6 @@ titan h                                  <span class="c"># all options</span></c
 
 <!-- ============================================================ -->
 <h2 id="troubleshooting">Troubleshooting</h2>
-<h3>"Cannot open the model file"</h3>
-<p><code>person_detect.asm</code> looks for <code>person_detect.bin</code> in the open folder, then in an <code>examples</code> folder inside it.
-<b>File ▸ Open Folder…</b> shows which folder is open; open your workspace or the folder that holds the <code>.bin</code>.</p>
 <h3>The camera does not start</h3>
 <ul>
   <li>On macOS, allow Titan in <b>System Settings ▸ Privacy &amp; Security ▸ Camera</b>, then quit and reopen Titan.</li>
@@ -503,8 +452,7 @@ unit 4 and display 384.</p>
 <h3>Windows says the app is unsafe</h3>
 <p>Titan is not signed. Click <b>More info</b>, then <b>Run anyway</b>.</p>
 
-<footer>Titan is a clean reimplementation of MARS's behaviour; MARS was written by Pete Sanderson and Kenneth Vollmar (MIT license).
-The person-detection model is from TensorFlow Lite Micro (Apache 2.0). <a href="https://github.com/daceCS/Titan">Source on GitHub</a>.</footer>
+<footer>Titan is a clean reimplementation of MARS's behaviour; MARS was written by Pete Sanderson and Kenneth Vollmar (MIT license). <a href="https://github.com/daceCS/Titan">Source on GitHub</a>.</footer>
 </main>
 </div>
 </body>
