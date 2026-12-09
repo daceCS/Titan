@@ -67,7 +67,9 @@ jobs:
           [ "$out" = "65534" ]
 
       - name: Simulated memory (first touches, many instances)
-        run: make build/mem_test && ./build/mem_test 2000
+        run: |
+          grep -m1 'model name' /proc/cpuinfo  # the lost-upper-AVX-halves bug showed only on some CPUs
+          make build/mem_test && ./build/mem_test 2000
 
       - name: IDE server
         run: |
