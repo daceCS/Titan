@@ -6,7 +6,7 @@ Titan is the fastest MARS-compatible MIPS assembler and runtime simulator, writt
 MARS-style IDE. It is a standalone macOS app, a Windows program, and a
 command-line tool. It is named after Titan, the largest moon of Saturn.
 
-**Website:** https://dacecs.github.io/Titan/ ·
+**Website:** https://dacecs.github.io/Titan/ · **User guide:** https://dacecs.github.io/Titan/guide.html ·
 **Download:** [Titan-macOS.zip](https://github.com/daceCS/Titan/releases/latest/download/Titan-macOS.zip)
 (macOS 13.3+, Apple Silicon and Intel) ·
 [titan-windows.zip](https://github.com/daceCS/Titan/releases/latest/download/titan-windows.zip)
