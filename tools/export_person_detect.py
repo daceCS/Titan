@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Export TensorFlow Lite Micro's person-detection model for examples/person_detect.asm.
 
 Reads person_detect.tflite (an int8 MobileNet V1 0.25, 96 x 96 grayscale, from

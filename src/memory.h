@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Simulated 32-bit address space and the pre-decoded instruction cache.
 // Any store into a word invalidates that word's cached decode (self-modifying code safe).
 #pragma once

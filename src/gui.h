@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // `titan gui`: a MARS-style IDE served to the browser from 127.0.0.1.
 #pragma once
 #include <string>

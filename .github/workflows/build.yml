@@ -130,6 +130,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install the CPU libraries for the ARM, x86 and RISC-V targets
+        run: brew install unicorn keystone capstone
       - name: Build
         run: make -j4
       - name: Test

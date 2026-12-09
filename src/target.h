@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// A Target is one simulated machine: an instruction set (assembler, disassembler,
+// CPU core) plus the board around it (memory map, clock, peripherals). The IDE,
+// the command line and the MCP server talk to a Target and never to a particular
+// CPU class, so a new architecture or board is a new Target and nothing else.
+//
+// Limits of this first version (to lift when the second ISA arrives):
+//  - Addresses are 32-bit (a 64-bit target uses the low 4 GiB).
+#pragma once
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+#include "assembler.h"
+#include "cpu.h"  // StopReason, SimException
+#include "syscalls.h"  // IoHooks
+
+// One register as shown in the register panel and addressable by number.
+struct RegInfo {
+  std::string name;   // "$t0", "r0", "pc"
+  int bits;           // 8, 16, 32 or 64
+  std::string group;  // "general", "special", "float", ...
+};
+
+// A range of the address space. Not enforced yet; board profiles will use it to
+// fault on stray accesses and to draw the memory map.
+struct MemRegion {
+  std::string name;  // "RAM", "Flash", "GPIO"
+  uint32_t base, size;
+  bool read, write, exec;
+};
+
+struct Board {
+  std::string id, name, description;
+  uint32_t clockHz = 0;  // 0: not modelled
+  std::vector<MemRegion> regions;
+};
+
+struct TargetInfo {
+  std::string id;    // "mips", later "rv32", "thumb"
+  std::string name;  // "MIPS32 (MARS-compatible)"
+  std::string isa;
+  bool littleEndian = true;
+  Board board;
+};
+
+struct LoadOptions {
+  bool delayedBranching = false;
+  bool selfModifyingCode = false;
+  bool fuse = true;      // optional speed-ups that keep results identical
+  bool startMain = true;  // start at the `main` label when there is one
+  std::vector<std::string> args;
+};
+
+class Target {
+ public:
+  virtual ~Target() = default;
+  virtual const TargetInfo& info() const = 0;
+
+  // Assembling needs no machine, so it is available before load().
+  virtual Program assemble(const std::vector<std::string>& files, const AssemblerOptions& opts,
+                           const std::map<std::string, std::string>* sources = nullptr) = 0;
+  virtual std::string disassemble(const AssembledWord& w) const = 0;
+
+  // Builds a fresh machine with the program loaded and pc at the entry point.
+  virtual void load(const Program& prog, const LoadOptions& opts) = 0;
+
+  // Runs until the program ends, an error, a breakpoint, or `steps()` reaches
+  // maxSteps (-1: no limit).
+  virtual StopReason run(int64_t maxSteps, bool skipBreakpointAtStart = true) = 0;
+  virtual void setBreakpoints(const std::unordered_set<uint32_t>& bps) = 0;
+  virtual void flushIo() = 0;
+  // Console and keyboard redirection (the IDE). Without it a target uses stdin and stdout.
+  // Survives load(); the pointer must outlive the target.
+  virtual void setIoHooks(IoHooks* hooks) = 0;
+
+  virtual uint32_t pc() const = 0;
+  virtual uint64_t steps() const = 0;
+  virtual int exitCode() const = 0;
+  virtual const std::string& errorMessage() const = 0;
+  virtual uint32_t errorPc() const = 0;
+
+  // Registers are addressed by position in registers().
+  virtual const std::vector<RegInfo>& registers() const = 0;
+  virtual uint64_t reg(int i) const = 0;
+  virtual bool setReg(int i, uint64_t v) = 0;
+  // Index of a register by (lower-case) name or number, -1 if none.
+  virtual int findReg(const std::string& name) const = 0;
+
+  virtual uint32_t read32(uint32_t addr) const = 0;
+  virtual void readBytes(uint32_t addr, void* dst, size_t n) const = 0;
+};
+
+// Registry. Targets register themselves in target.cpp.
+std::vector<TargetInfo> listTargets();
+std::unique_ptr<Target> makeTarget(const std::string& id);  // nullptr if unknown
+constexpr const char* kDefaultTarget = "mips";
+// A `target: <id>` comment in the first lines of a source file selects its machine.
+// Returns "" when there is none (or the id is not an available target).
+std::string detectTarget(const std::string& source);

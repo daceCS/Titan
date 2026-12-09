@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // MARS-compatible two-pass MIPS assembler: directives, pseudo-instructions,
 // .eqv, .macro, .include, multiple files with .globl.
 #pragma once
@@ -17,6 +18,10 @@ struct AssembledWord {
   SourceLoc loc;
   std::string source;  // the source statement that produced it
   std::string basic;   // basic instruction text (for listings)
+  // Other instruction sets: the encoding is `bytes` (size of them); `word` holds the
+  // first four, little-endian. MIPS leaves `bytes` empty and size at 4.
+  uint8_t size = 4;
+  std::vector<uint8_t> bytes;
 };
 
 struct DataChunk {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The IDE's AI chat panel: runs local coding agents (Claude Code, Codex,
 // Gemini CLI, GitHub Copilot, Cursor, OpenCode) in the background, one process
 // per message, with `titan mcp` connected to this IDE window. The page polls

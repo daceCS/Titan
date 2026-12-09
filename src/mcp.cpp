@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // `titan mcp`: a Model Context Protocol server on stdin/stdout, so coding agents
 // such as Claude Code and Codex can write, assemble, run and debug MIPS programs.
 //
@@ -314,6 +315,16 @@ uint32_t u32(const J& j) { return static_cast<uint32_t>(static_cast<int64_t>(j.n
 std::string regText(uint32_t v) {
   return hex32(v) + " (" + std::to_string(static_cast<int32_t>(v)) + ")";
 }
+// Registers of a non-MIPS target: [name, bits, value] triples (64-bit values arrive as strings).
+uint64_t genericValue(const J& v) {
+  return v.t == J::Str ? strtoull(v.s.c_str(), nullptr, 10) : static_cast<uint64_t>(v.n);
+}
+std::string genericText(int bits, uint64_t v) {
+  char b[64];
+  if (bits > 32) snprintf(b, sizeof b, "0x%016llx (%lld)", static_cast<unsigned long long>(v), static_cast<long long>(v));
+  else snprintf(b, sizeof b, "0x%08x (%d)", static_cast<uint32_t>(v), static_cast<int32_t>(v));
+  return b;
+}
 std::string tail(const std::string& s, size_t n) {
   return s.size() <= n ? s : "…" + s.substr(s.size() - n);
 }
@@ -404,6 +415,10 @@ class Tools {
 
   J registers(const J& st, bool withFloat) {
     J regs = J::obj();
+    if (st["r"].t != J::Arr && st["regs"].t == J::Arr) {  // another target: its own register list
+      for (const J& r : st["regs"].a) regs.set(r.a[0].s, J::str(genericText(static_cast<int>(r.a[1].n), genericValue(r.a[2]))));
+      return regs;
+    }
     for (int i = 0; i < 32 && i < static_cast<int>(st["r"].a.size()); i++)
       regs.set(std::string("$") + kRegs[i], J::str(regText(u32(st["r"].a[i]))));
     regs.set("hi", J::str(regText(u32(st["hi"]))));
@@ -432,6 +447,12 @@ class Tools {
     if (s[0] == '$') {
       J st = state();
       std::string n = s.substr(1);
+      if (st["r"].t != J::Arr && st["regs"].t == J::Arr) {
+        for (char& c : n) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+        for (const J& r : st["regs"].a)
+          if (r.a[0].s == n) return static_cast<uint32_t>(genericValue(r.a[2]));
+        throw ApiError("unknown register " + s);
+      }
       for (int i = 0; i < 32; i++)
         if (n == kRegs[i] || n == std::to_string(i)) return u32(st["r"].a[static_cast<size_t>(i)]);
       throw ApiError("unknown register " + s);
@@ -457,7 +478,8 @@ J Tools::assemble(const J& args) {
   std::string src = api_.callRaw("GET", "/api/file?path=" + urlEncode(path));
   std::string q = "/api/assemble?path=" + urlEncode(path) + "&args=" + urlEncode(args["args"].strOr("")) +
                   "&sm=" + (args["start_at_main"].boolOr(true) ? "1" : "0") +
-                  "&db=" + (args["delayed_branching"].boolOr(false) ? "1" : "0");
+                  "&db=" + (args["delayed_branching"].boolOr(false) ? "1" : "0") +
+                  "&target=" + urlEncode(args["target"].strOr(""));
   J r = api_.call("POST", q, src);
   bps_.clear();
   J out = J::obj();
@@ -521,6 +543,18 @@ J Tools::step(const J& args) {
   J out = summary(st, con, true);
   out.set("steps_taken", J::num(done));
   J changed = J::obj();
+  if (st["r"].t != J::Arr && st["regs"].t == J::Arr && before["regs"].t == J::Arr) {
+    for (size_t i = 0; i < st["regs"].a.size() && i < before["regs"].a.size(); i++) {
+      const J& a = before["regs"].a[i];
+      const J& b = st["regs"].a[i];
+      if (genericValue(a.a[2]) != genericValue(b.a[2]))
+        changed.set(b.a[0].s, J::str(genericText(static_cast<int>(b.a[1].n), genericValue(a.a[2])) + " -> " +
+                                      genericText(static_cast<int>(b.a[1].n), genericValue(b.a[2]))));
+    }
+    out.set("changed_registers", changed);
+    out.set("stopped_at", where(st));
+    return out;
+  }
   for (size_t i = 0; i < 32 && i < st["r"].a.size() && i < before["r"].a.size(); i++)
     if (u32(st["r"].a[i]) != u32(before["r"].a[i]))
       changed.set(std::string("$") + kRegs[i], J::str(regText(u32(before["r"].a[i])) + " -> " + regText(u32(st["r"].a[i]))));
@@ -666,12 +700,14 @@ J Tools::list() {
   tools.push(tool("open_folder", "Open folder", "Make another folder (absolute path) the workspace.",
                   schema({{"path", R"J({"type":"string","description":"Absolute folder path"})J"}}, {"path"}), false));
   tools.push(tool("assemble", "Assemble",
-                  "Assemble a file from the workspace and load it into the simulator (MARS-compatible MIPS32, "
-                  "pseudo-instructions and MARS syscalls). Returns errors with line numbers, or the labels and their addresses.",
+                  "Assemble a file from the workspace and load it into the simulator (MARS-compatible MIPS32 by default; "
+                  "also ARM, AArch64, x86 and RISC-V boards when built in, chosen with target or a 'target: id' comment). "
+                  "On MIPS: pseudo-instructions and MARS syscalls; other targets use svc/ecall/int 0x80 services 1, 4, 5, 10, 11, 12, 17. Returns errors with line numbers, or the labels and their addresses.",
                   schema({{"path", R"J({"type":"string","description":"File to assemble, relative to the workspace"})J"},
                           {"args", R"J({"type":"string","description":"Program arguments passed in $a0/$a1, as on a command line"})J"},
                           {"start_at_main", R"J({"type":"boolean","description":"Start at the label main (default true)"})J"},
-                          {"delayed_branching", R"J({"type":"boolean","description":"Simulate the branch delay slot (default false)"})J"}},
+                          {"delayed_branching", R"J({"type":"boolean","description":"Simulate the branch delay slot (default false)"})J"},
+                          {"target", R"J({"type":"string","description":"Machine to simulate: mips (default), thumb, rp2040, arm, aarch64, x86, rv32 or esp32c3. Omit to use a 'target: id' comment in the file."})J"}},
                          {"path"}), false));
   tools.push(tool("run", "Run",
                   "Run the loaded program until it finishes, hits a breakpoint, needs input, fails, or the time limit "
@@ -763,7 +799,8 @@ J Tools::call(const std::string& name, const J& args) {
     J st = state();
     J out = summary(st, 0, false);
     out.set("file", J::str(st["path"].s));
-    if (st["r"].t == J::Arr) {
+    if (st["target"].t == J::Str) out.set("target", J::str(st["target"].s));
+    if (st["r"].t == J::Arr || st["regs"].t == J::Arr) {
       out.set("stopped_at", where(st));
       out.set("registers", registers(st, args["include_float"].boolOr(false)));
     }

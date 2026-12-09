@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Local web IDE: a tiny HTTP server on 127.0.0.1 plus a simulator session that
 // runs on a background thread. The page itself is embedded (src/gui/index.html).
 #include "gui.h"
@@ -51,6 +52,8 @@ static bool sockValid(sock_t s) { return s >= 0; }
 #include "agent.h"
 #include "assembler.h"
 #include "cpu.h"
+#include "target.h"
+#include "target_mips.h"
 #include "disasm.h"
 #include "gui_html.h"
 #include "syscalls.h"
@@ -248,9 +251,17 @@ class Session {
   ~Session() { stopRunner(); }
 
   std::string assembleReq(const std::string& path, const std::string& source, const std::string& args,
-                          bool startMain, bool delayed) {
+                          bool startMain, bool delayed, const std::string& targetId = "") {
     stopRunner();
     auto lk = lockCpu();
+    std::string want = !targetId.empty() ? targetId : detectTarget(source);
+    if (want.empty()) want = kDefaultTarget;
+    if (want != tgt_->info().id) {
+      std::unique_ptr<Target> t = makeTarget(want);
+      if (!t) return "{\"ok\":false,\"errors\":[" + jsonStr("unknown target '" + want + "'") + "],\"warnings\":[]}";
+      tgt_ = std::move(t);
+      loaded_ = false;
+    }
     path_ = path;
     source_ = source;
     args_ = args;
@@ -259,7 +270,7 @@ class Session {
     AssemblerOptions o;
     o.delayedBranching = delayed;
     std::map<std::string, std::string> src{{path, source}};
-    prog_ = assemble({path}, o, &src);
+    prog_ = tgt_->assemble({path}, o, &src);
     std::ostringstream js;
     js << "{\"ok\":" << (prog_.errors.empty() ? "true" : "false") << ",\"errors\":[";
     for (size_t i = 0; i < prog_.errors.size(); i++) js << (i ? "," : "") << jsonStr(prog_.errors[i]);
@@ -267,7 +278,7 @@ class Session {
     for (size_t i = 0; i < prog_.warnings.size(); i++) js << (i ? "," : "") << jsonStr(prog_.warnings[i]);
     js << "]}";
     if (!prog_.errors.empty()) {
-      cpu_.reset();
+      loaded_ = false;
       status_ = ST_EMPTY;
       message_ = "Assembly failed";
       return js.str();
@@ -279,6 +290,11 @@ class Session {
     return js.str();
   }
 
+  std::string targetId() {
+    auto lk = lockCpu();
+    return tgt_->info().id;
+  }
+
   void reset() {
     stopRunner();
     auto lk = lockCpu();
@@ -288,7 +304,7 @@ class Session {
   void run(bool step, int speed) {
     {
       auto lk = lockCpu();
-      if (!cpu_ || (status_ != ST_READY && status_ != ST_PAUSED)) return;
+      if (!loaded_ || (status_ != ST_READY && status_ != ST_PAUSED)) return;
     }
     if (runner_.joinable()) runner_.join();  // previous run has already stopped
     {
@@ -316,16 +332,16 @@ class Session {
   void setBreakpoint(uint32_t addr, bool on) {
     auto lk = lockCpu();
     if (on) breakpoints_.insert(addr); else breakpoints_.erase(addr);
-    if (cpu_ && status_ != ST_RUNNING && status_ != ST_INPUT) cpu_->breakpoints = breakpoints_;
+    if (loaded_ && status_ != ST_RUNNING && status_ != ST_INPUT) tgt_->setBreakpoints(breakpoints_);
     else pendingBp_ = true;
   }
 
   // Undoes the last instruction (MARS's Backstep).
   std::string backstep() {
     auto lk = lockCpu();
-    if (!cpu_ || (status_ != ST_PAUSED && status_ != ST_DONE && status_ != ST_ERROR && status_ != ST_READY))
+    if (!loaded_ || !mips() || (status_ != ST_PAUSED && status_ != ST_DONE && status_ != ST_ERROR && status_ != ST_READY))
       return "{\"ok\":false}";
-    if (!tracer_.stepBack(*cpu_)) return "{\"ok\":false}";
+    if (!tracer_.stepBack(mips()->cpu())) return "{\"ok\":false}";
     status_ = ST_PAUSED;
     message_.clear();
     return "{\"ok\":true}";
@@ -391,7 +407,7 @@ class Session {
     js << "{\"history\":" << tracer_.history() << ",\"stats\":" << tracer_.istats.json()
        << ",\"cache\":" << tracer_.dcache.json() << ",\"bht\":" << tracer_.bhtSim.json()
        << ",\"memmap\":" << tracer_.mem.json(memBase, std::max(0, std::min(memUnits, 16384)), std::max(1, std::min(memWords, 64)));
-    uint32_t lab = cpu_ ? cpu_->mem.r32(0xffff0010) : 0;
+    uint32_t lab = loaded_ ? tgt_->read32(0xffff0010) : 0;
     js << ",\"lab\":[" << (lab & 0xff) << "," << ((lab >> 8) & 0xff) << "]";
     {
       std::lock_guard<std::mutex> io(ioMu_);
@@ -445,9 +461,9 @@ class Session {
   std::string memoryBytes(uint32_t addr, uint32_t words) {
     auto lk = lockCpu();
     std::string out(static_cast<size_t>(words) * 4, '\0');
-    if (cpu_)
+    if (loaded_)
       for (uint32_t i = 0; i < words; i++) {
-        uint32_t w = cpu_->mem.r32((addr & ~3u) + 4 * i);
+        uint32_t w = tgt_->read32((addr & ~3u) + 4 * i);
         memcpy(&out[4 * i], &w, 4);
       }
     return out;
@@ -456,9 +472,8 @@ class Session {
   // Floating Point Representation tool: writes $f<i> while the program is stopped.
   bool setFloatReg(int i, uint32_t bits) {
     auto lk = lockCpu();
-    if (!cpu_ || i < 0 || i > 31 || status_ == ST_RUNNING || status_ == ST_INPUT) return false;
-    cpu_->f[i] = bits;
-    return true;
+    if (!loaded_ || i < 0 || i > 31 || status_ == ST_RUNNING || status_ == ST_INPUT) return false;
+    return tgt_->setReg(MipsTarget::kF0 + i, bits);
   }
 
   std::string state(size_t conFrom) {
@@ -466,17 +481,34 @@ class Session {
     std::ostringstream js;
     js << "{\"status\":\"" << kStatusNames[status_] << "\",\"message\":" << jsonStr(message_)
        << ",\"path\":" << jsonStr(path_);
-    if (cpu_) {
-      CPU& c = *cpu_;
-      js << ",\"pc\":" << c.pc << ",\"steps\":" << c.steps << ",\"hi\":" << c.hi << ",\"lo\":" << c.lo
-         << ",\"fcc\":" << c.fcc << ",\"mips\":" << mips_ << ",\"heap\":" << c.heapPtr;
-      auto it = pcIndex_.find(c.pc);
+    js << ",\"target\":" << jsonStr(tgt_->info().id);
+    if (loaded_) {
+      Target& t = *tgt_;
+      js << ",\"pc\":" << t.pc() << ",\"steps\":" << t.steps() << ",\"mips\":" << mips_;
+      auto it = pcIndex_.find(t.pc());
       js << ",\"pcLine\":" << (it != pcIndex_.end() ? prog_.text[it->second].loc.line : 0);
-      js << ",\"r\":[";
-      for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.r[i];
-      js << "],\"f\":[";
-      for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.f[i];
-      js << "],\"cp0\":[" << c.cp0[8] << "," << c.cp0[12] << "," << c.cp0[13] << "," << c.cp0[14] << "]";
+      // Every target: its registers by name, in register-panel order.
+      js << ",\"regs\":[";
+      const auto& regs = t.registers();
+      for (size_t i = 0; i < regs.size(); i++)
+      {
+        uint64_t v = t.reg(static_cast<int>(i));
+        js << (i ? "," : "") << "[" << jsonStr(regs[i].name) << "," << regs[i].bits << ",";
+        if (regs[i].bits > 32) js << "\"" << v << "\"";  // beyond what a JSON number holds exactly in JavaScript
+        else js << v;
+        js << "]";
+      }
+      js << "]";
+      // MIPS-only fields the IDE's register, FP and CP0 panels read.
+      if (MipsTarget* m = mips()) {
+        CPU& c = m->cpu();
+        js << ",\"hi\":" << c.hi << ",\"lo\":" << c.lo << ",\"fcc\":" << c.fcc << ",\"heap\":" << c.heapPtr;
+        js << ",\"r\":[";
+        for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.r[i];
+        js << "],\"f\":[";
+        for (int i = 0; i < 32; i++) js << (i ? "," : "") << c.f[i];
+        js << "],\"cp0\":[" << c.cp0[8] << "," << c.cp0[12] << "," << c.cp0[13] << "," << c.cp0[14] << "]";
+      }
       js << ",\"history\":" << tracer_.history();
       std::vector<uint32_t> bps(breakpoints_.begin(), breakpoints_.end());
       std::sort(bps.begin(), bps.end());
@@ -502,13 +534,13 @@ class Session {
     int lastLine = -1;
     for (size_t i = 0; i < prog_.text.size(); i++) {
       const AssembledWord& w = prog_.text[i];
-      bool first = w.loc.line != lastLine || (i > 0 && w.addr != prog_.text[i - 1].addr + 4);
+      bool first = w.loc.line != lastLine || (i > 0 && w.addr != prog_.text[i - 1].addr + prog_.text[i - 1].size);
       lastLine = w.loc.line;
       std::string src = first ? w.source : "";
       size_t b = src.find_first_not_of(" \t");
       src = b == std::string::npos ? "" : src.substr(b);
-      js << (i ? "," : "") << "[" << w.addr << "," << w.word << "," << jsonStr(disassemble(w.word, w.addr)) << ","
-         << w.loc.line << "," << jsonStr(src) << "," << (w.loc.file == 0 ? 1 : 0) << "]";
+      js << (i ? "," : "") << "[" << w.addr << "," << w.word << "," << jsonStr(tgt_->disassemble(w)) << ","
+         << w.loc.line << "," << jsonStr(src) << "," << (w.loc.file == 0 ? 1 : 0) << "," << static_cast<int>(w.size) << "]";
     }
     js << "],\"symbols\":[";
     std::vector<std::pair<uint32_t, std::string>> syms;
@@ -530,7 +562,7 @@ class Session {
     js << "{\"addr\":" << addr << ",\"words\":[";
     for (int i = 0; i < rows * 8; i++) {
       uint32_t a = addr + 4 * static_cast<uint32_t>(i);
-      uint32_t v = cpu_ ? cpu_->mem.r32(a) : 0;
+      uint32_t v = loaded_ ? tgt_->read32(a) : 0;
       js << (i ? "," : "") << v;
     }
     js << "]}";
@@ -547,20 +579,14 @@ class Session {
 
   // Caller holds cpuMu_.
   void loadCpu() {
-    cpu_.reset(new CPU());
-    CPU& c = *cpu_;
-    c.delayedBranching = delayed_;
-    for (const auto& w : prog_.text) c.mem.w32(w.addr, w.word);
-    for (const auto& ch : prog_.data) c.mem.writeBytes(ch.addr, ch.bytes.data(), ch.bytes.size());
-    c.textEnd = prog_.textEnd;
-    c.ktextEnd = prog_.ktextEnd;
-    c.pc = layout::TEXT_BASE;
-    uint32_t m;
-    if (startMain_ && prog_.lookup("main", m)) c.pc = m;
-    std::vector<std::string> args = splitArgs(args_);
-    if (!args.empty()) c.setProgramArgs(args);
-    c.sys().setHooks(&hooks_);
-    c.breakpoints = breakpoints_;
+    tgt_->setIoHooks(&hooks_);
+    LoadOptions lo;
+    lo.delayedBranching = delayed_;
+    lo.startMain = startMain_;
+    lo.args = splitArgs(args_);
+    tgt_->load(prog_, lo);
+    loaded_ = true;
+    tgt_->setBreakpoints(breakpoints_);
     {
       std::lock_guard<std::mutex> io(ioMu_);
       conBase_ += console_.size();
@@ -628,26 +654,27 @@ class Session {
     uint64_t s0 = 0;
     for (;;) {
       auto lk = lockCpu();
-      CPU& c = *cpu_;
-      if (first) s0 = c.steps;
+      Target& c = *tgt_;
+      MipsTarget* mt = mips();  // the backstep tracer and tools exist for MIPS only
+      if (first) s0 = c.steps();
       if (pendingBp_) {
-        c.breakpoints = breakpoints_;
+        c.setBreakpoints(breakpoints_);
         pendingBp_ = false;
       }
       runLock_ = &lk;
-      if (!fast && !step && speed_ == 0 && tracer_.onlyBackstep() && c.steps - s0 >= kBackstepBudget) {
+      if (!fast && !step && speed_ == 0 && tracer_.onlyBackstep() && c.steps() - s0 >= kBackstepBudget) {
         fast = true;
         tracer_.clearHistory();
       }
-      const bool traced = tracer_.active() && !(fast && tracer_.onlyBackstep());
-      int64_t limit = static_cast<int64_t>(c.steps) + ((step || speed_ > 0) ? 1 : traced ? kTracedSlice : kSlice);
-      StopReason r = traced ? tracer_.run(c, limit, first) : c.run(limit, first);
+      const bool traced = mt && tracer_.active() && !(fast && tracer_.onlyBackstep());
+      int64_t limit = static_cast<int64_t>(c.steps()) + ((step || speed_ > 0) ? 1 : traced ? kTracedSlice : kSlice);
+      StopReason r = traced ? tracer_.run(mt->cpu(), limit, first) : c.run(limit, first);
       if (!traced) tracer_.clearHistory();  // untraced steps cannot be undone
       runLock_ = nullptr;
       first = false;
-      c.sys().flush();
+      c.flushIo();
       double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-      if (secs > 0.05) mips_ = (c.steps - s0) / secs / 1e6;
+      if (secs > 0.05) mips_ = (c.steps() - s0) / secs / 1e6;
       if (r == StopReason::MaxSteps) {
         if (step || pauseReq_ || abortReq_) {
           status_ = ST_PAUSED;
@@ -665,11 +692,11 @@ class Session {
       switch (r) {
         case StopReason::Breakpoint:
           status_ = ST_PAUSED;
-          message_ = "Stopped at breakpoint " + hex8(c.pc);
+          message_ = "Stopped at breakpoint " + hex8(c.pc());
           break;
         case StopReason::Exit:
           status_ = ST_DONE;
-          message_ = "Program finished (exit code " + std::to_string(c.exitCode) + ")";
+          message_ = "Program finished (exit code " + std::to_string(c.exitCode()) + ")";
           appendConsole("\n-- program is finished running --\n");
           break;
         case StopReason::DropOff:
@@ -679,9 +706,9 @@ class Session {
           break;
         case StopReason::Error: {
           status_ = ST_ERROR;
-          std::string where = prog_.describe(c.errorPc);
-          message_ = "Runtime exception at " + hex8(c.errorPc) + (where.empty() ? "" : " (" + where + ")") +
-                     ": " + c.errorMessage;
+          std::string where = prog_.describe(c.errorPc());
+          message_ = "Runtime exception at " + hex8(c.errorPc()) + (where.empty() ? "" : " (" + where + ")") +
+                     ": " + c.errorMessage();
           appendConsole("\nError: " + message_ + "\n");
           break;
         }
@@ -694,7 +721,9 @@ class Session {
 
   std::mutex cpuMu_;
   std::atomic<int> waiters_{0};
-  std::unique_ptr<CPU> cpu_;
+  std::unique_ptr<Target> tgt_ = makeTarget(kDefaultTarget);
+  bool loaded_ = false;  // tgt_ holds a machine with a program in it
+  MipsTarget* mips() { return dynamic_cast<MipsTarget*>(tgt_.get()); }
   Program prog_;
   std::unordered_map<uint32_t, size_t> pcIndex_;
   std::unordered_set<uint32_t> breakpoints_;
@@ -1001,7 +1030,27 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     std::string path = req.q("path", "untitled.asm");
     if (!safePath(path)) return err(400, "invalid path");
     return Response{200, "application/json",
-                    s.assembleReq(path, req.body, req.q("args"), req.q("sm", "1") == "1", req.q("db") == "1")};
+                    s.assembleReq(path, req.body, req.q("args"), req.q("sm", "1") == "1", req.q("db") == "1",
+                                  req.q("target"))};
+  }
+  if (p == "/api/targets") {
+    std::ostringstream js;
+    js << "{\"default\":" << jsonStr(kDefaultTarget) << ",\"current\":" << jsonStr(s.targetId()) << ",\"targets\":[";
+    bool first = true;
+    for (const auto& t : listTargets()) {
+      js << (first ? "" : ",") << "{\"id\":" << jsonStr(t.id) << ",\"name\":" << jsonStr(t.name)
+         << ",\"isa\":" << jsonStr(t.isa) << ",\"board\":" << jsonStr(t.board.name)
+         << ",\"description\":" << jsonStr(t.board.description) << ",\"clockHz\":" << t.board.clockHz << ",\"regions\":[";
+      for (size_t i = 0; i < t.board.regions.size(); i++) {
+        const MemRegion& r = t.board.regions[i];
+        js << (i ? "," : "") << "{\"name\":" << jsonStr(r.name) << ",\"base\":" << r.base << ",\"size\":" << r.size
+           << ",\"r\":" << r.read << ",\"w\":" << r.write << ",\"x\":" << r.exec << "}";
+      }
+      js << "]}";
+      first = false;
+    }
+    js << "]}";
+    return Response{200, "application/json", js.str()};
   }
   if (p == "/api/run" && req.method == "POST") {
     s.run(false, atoi(req.q("speed", "0").c_str()));

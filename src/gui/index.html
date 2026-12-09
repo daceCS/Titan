@@ -391,6 +391,8 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
   <button id="btnBack" title="Undo the last instruction (F8)">Backstep<kbd>F8</kbd></button>
   <button id="btnPause" title="Pause (F9)">Pause<kbd>F9</kbd></button>
   <button id="btnReset" title="Reset (F12)">Reset<kbd>F12</kbd></button>
+  <label class="inline" title="Which machine to simulate. Auto uses a 'target: id' comment in the file, or MIPS.">Target
+    <select id="targetSel"><option value="">Auto</option></select></label>
   <label class="inline" title="Run speed">Speed
     <select id="speed">
       <option value="0">max</option><option value="1000">1000 inst/s</option><option value="100">100 inst/s</option>
@@ -465,8 +467,8 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
           <div class="memhead">
             <b>Data segment</b>
             <input type="text" id="memAddr" value="0x10010000" spellcheck="false" title="Address (hex), register ($sp) or label">
-            <button data-mem="0x10010000">.data</button><button data-mem="0x10040000">heap</button>
-            <button data-mem="$gp">$gp</button><button data-mem="$sp">$sp</button><button data-mem="0x90000000">.kdata</button><button data-mem="0x00400000">.text</button>
+            <span id="memBtns"><button data-mem="0x10010000">.data</button><button data-mem="0x10040000">heap</button>
+            <button data-mem="$gp">$gp</button><button data-mem="$sp">$sp</button><button data-mem="0x90000000">.kdata</button><button data-mem="0x00400000">.text</button></span><span id="boardMemBtns" style="display:none"></span>
             <button id="memPrev" title="Previous page">◀</button><button id="memNext" title="Next page">▶</button>
             <label class="inline"><select id="memFmt"><option value="hex">hex</option><option value="dec">decimal</option><option value="ascii">ascii</option><option value="float">float</option></select></label>
           </div>
@@ -545,19 +547,23 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 </div>
 <footer>
   <span id="status">no program</span>
+  <span id="targetNote"></span>
   <span id="metrics"></span>
   <span id="agentNote" title="What the connected coding agent (MCP) did last"></span>
   <span class="spacer"></span>
   <span id="cursorPos">Ln 1, Col 1</span>
   <span>Tab Size: 8</span>
   <span>UTF-8</span>
-  <span>MIPS Assembly</span>
+  <span id="langNote">MIPS Assembly</span>
 </footer>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const hex = v => "0x" + (v >>> 0).toString(16).padStart(8, "0");
+// The encoding of one instruction: 2 bytes for Thumb, up to the first 4 shown for longer x86 ones.
+const codeHex = (w, size) => !size || size === 4 ? hex(w) :
+  size > 4 ? hex(w) + "…" : "0x" + ((w >>> 0) & (size === 1 ? 0xff : 0xffff)).toString(16).padStart(size * 2, "0");
 const esc = s => s.replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
 const REGS = ["zero","at","v0","v1","a0","a1","a2","a3","t0","t1","t2","t3","t4","t5","t6","t7",
               "s0","s1","s2","s3","s4","s5","s6","s7","t8","t9","k0","k1","gp","sp","fp","ra"];
@@ -1658,10 +1664,57 @@ async function save() {
 }
 $("btnSave").addEventListener("click", save);
 
+/* ---------- target (the machine being simulated) ---------- */
+const hasRegs = st => !!st && (!!st.r || !!st.regs);
+S.targets = [];
+async function loadTargets() {
+  try {
+    const r = await api("/api/targets");
+    S.targets = r.targets;
+    $("targetSel").innerHTML = `<option value="">Auto</option>` +
+      r.targets.map(t => `<option value="${esc(t.id)}" title="${esc(t.board + ": " + t.description)}">${esc(t.name)}</option>`).join("");
+  } catch (e) { /* older server: MIPS only */ }
+}
+function showTarget(st) {
+  const id = st && st.target;
+  if (!id || id === S.shownTarget) return;
+  S.shownTarget = id;
+  const t = S.targets.find(x => x.id === id);
+  const mips = id === "mips";
+  $("targetNote").textContent = t && !mips ? `${t.name} · ${t.board}${t.clockHz ? " · " + t.clockHz / 1e6 + " MHz" : ""}` : "";
+  $("targetNote").title = t ? t.description : "";
+  // MIPS-only panels and options
+  document.querySelectorAll('[data-rtab="fpr"], [data-rtab="cp0"]').forEach(b => b.style.display = mips ? "" : "none");
+  if (!mips && rtab !== "gpr") document.querySelector('[data-rtab="gpr"]').click();
+  $("args").closest("label").style.display = mips ? "" : "none";
+  $("langNote").textContent = t ? t.isa + " Assembly" : "MIPS Assembly";
+  // Memory shortcuts: the MIPS segments, or this board's memory regions and stack pointer.
+  $("memBtns").style.display = mips ? "" : "none";
+  const bb = $("boardMemBtns");
+  bb.style.display = mips ? "none" : "";
+  bb.replaceChildren();
+  if (!mips && t) {
+    const add = (label, target, title) => {
+      const b = document.createElement("button");
+      b.textContent = label; b.title = title; b.dataset.mem = target;
+      b.addEventListener("click", () => goMem(target));
+      bb.appendChild(b);
+    };
+    t.regions.forEach(r => add(r.name, "0x" + r.base.toString(16), `${r.name}: 0x${r.base.toString(16)}, ${r.size / 1024} KB${r.w ? "" : ", read-only"}`));
+    const sp = st.regs && st.regs.find(([n]) => n === "sp" || n === "esp");
+    if (sp) add(sp[0], sp[0], "Stack pointer");
+    const data = t.regions.find(r => r.w && !r.x) || t.regions[0];
+    if (data) goMem("0x" + data.base.toString(16));
+  }
+  $("optDb").closest("label").style.display = mips ? "" : "none";
+}
+$("targetSel").addEventListener("change", () => { if (S.status !== "empty") assemble(); });
+loadTargets();
+
 /* ---------- assemble / run ---------- */
 async function assemble() {
   const src = $("src").value, args = $("args").value;
-  const q = new URLSearchParams({path: S.path || "untitled.asm", args, sm: $("optSm").checked ? "1" : "0", db: $("optDb").checked ? "1" : "0"});
+  const q = new URLSearchParams({path: S.path || "untitled.asm", args, sm: $("optSm").checked ? "1" : "0", db: $("optDb").checked ? "1" : "0", target: $("targetSel").value});
   $("messages").textContent = "";
   S.errLines.clear();
   let r;
@@ -1681,7 +1734,7 @@ async function assemble() {
     await refresh();
     return false;
   }
-  S.asmSource = src; S.asmArgs = args + "|" + $("optSm").checked + "|" + $("optDb").checked;
+  S.asmSource = src; S.asmArgs = args + "|" + $("optSm").checked + "|" + $("optDb").checked + "|" + $("targetSel").value;
   msg(`Assembled ${S.path || "untitled.asm"}: operation completed successfully.`, "ok");
   S.bps.clear(); S.prevSt = null; S.memPrev = null;
   await loadListing();
@@ -1691,7 +1744,7 @@ async function assemble() {
   return true;
 }
 function needsAssemble() {
-  const key = $("args").value + "|" + $("optSm").checked + "|" + $("optDb").checked;
+  const key = $("args").value + "|" + $("optSm").checked + "|" + $("optDb").checked + "|" + $("targetSel").value;
   return S.status === "empty" || S.asmSource !== $("src").value || S.asmArgs !== key;
 }
 async function run(step) {
@@ -1734,11 +1787,11 @@ async function loadListing() {
   S.rowByAddr = new Map();
   const tb = $("textTable").tBodies[0];
   const frag = document.createDocumentFragment();
-  r.rows.forEach(([addr, word, basic, line, source, main], i) => {
+  r.rows.forEach(([addr, word, basic, line, source, main, size], i) => {
     const tr = document.createElement("tr");
     let lbl = labelAt.get(addr);
     if (lbl && (!main || !source || source.includes(lbl + ":"))) lbl = null;  // the source line already shows it
-    tr.innerHTML = `<td class="bpcell">●</td><td class="addr">${hex(addr)}</td><td>${hex(word)}</td><td>${esc(basic)}</td>` +
+    tr.innerHTML = `<td class="bpcell">●</td><td class="addr">${hex(addr)}</td><td>${codeHex(word, size)}</td><td>${esc(basic)}</td>` +
       `<td class="addr">${main && source ? line : ""}</td><td>${lbl ? `<span class="t-l">${esc(lbl)}:</span> ` : ""}${esc(source)}</td>`;
     tr.dataset.addr = addr;
     if (main) tr.dataset.line = line;
@@ -1771,8 +1824,9 @@ async function refresh() {
   if (st.conFrom === S.conEnd) appendConsole(st.con);
   else { $("console").textContent = ""; appendConsole(st.con); }
   S.conEnd = st.conEnd;
-  S.prevSt = S.st && S.st.r ? S.st : S.prevSt;
+  S.prevSt = hasRegs(S.st) ? S.st : S.prevSt;
   S.st = st; S.status = st.status;
+  showTarget(st);
   renderState();
   pollTools();
   followAgent(st);
@@ -1890,7 +1944,7 @@ function renderPc(running) {
   const st = S.st;
   if (S.pcRow) S.pcRow.classList.remove("pc");
   S.pcRow = null;
-  if (!st.r) return;
+  if (!hasRegs(st)) return;
   const tr = S.rowByAddr.get(st.pc);
   if (tr) {
     tr.classList.add("pc");
@@ -1920,8 +1974,22 @@ function fmtNum(x) { return Number.isFinite(x) ? (Math.abs(x) >= 1e7 || (x !== 0
 function renderRegs() {
   const st = S.st, prev = S.prevSt;
   const thead = $("regTable").tHead, tb = $("regTable").tBodies[0];
-  if (!st || !st.r) { thead.innerHTML = ""; tb.innerHTML = `<tr><td class="hint">Assemble a program to see registers.</td></tr>`; return; }
+  if (!hasRegs(st)) { thead.innerHTML = ""; tb.innerHTML = `<tr><td class="hint">Assemble a program to see registers.</td></tr>`; return; }
   const dec = $("regDec").checked;
+  if (!st.r) {  // any other target: the registers it reports, by name
+    thead.innerHTML = "<tr><th>Name</th><th>Bits</th><th>Value</th></tr>";
+    const val = (v, bits) => {
+      const b = BigInt(v);
+      return dec ? BigInt.asIntN(bits, b).toString() : "0x" + BigInt.asUintN(bits, b).toString(16).padStart(bits / 4, "0");
+    };
+    let g = "";
+    st.regs.forEach(([name, bits, v], i) => {
+      const p = prev && prev.regs && prev.regs[i];
+      g += `<tr class="${p && String(p[2]) !== String(v) ? "chg" : ""}"><td>${esc(name)}</td><td class="num">${bits}</td><td>${val(v, bits)}</td></tr>`;
+    });
+    tb.innerHTML = g;
+    return;
+  }
   const fmt = v => dec ? String(v | 0) : hex(v);
   let h = "";
   const row = (name, num, val, chg) => `<tr class="${chg ? "chg" : ""}"><td>${name}</td><td class="num">${num}</td><td>${val}</td></tr>`;
@@ -1956,6 +2024,11 @@ function resolveAddr(text) {
     const i = REGS.indexOf(text.slice(1));
     if (i >= 0) return S.st.r[i] >>> 0;
   }
+  if (S.st && S.st.regs && !S.st.r) {  // another target: a register by name, with or without $
+    const n = text.replace(/^\$/, "").toLowerCase();
+    const r = S.st.regs.find(([name]) => name.toLowerCase() === n);
+    if (r) return Number(BigInt.asUintN(32, BigInt(r[2])));
+  }
   const sym = S.symbols.find(([n]) => n === text);
   if (sym) return sym[1] >>> 0;
   const v = Number(text.startsWith("0x") || /^\d+$/.test(text) ? text : "0x" + text);
@@ -1963,7 +2036,7 @@ function resolveAddr(text) {
 }
 const MEM_ROWS = 16;
 async function loadMemory() {
-  if (!S.st || !S.st.r) { $("memTable").tBodies[0].innerHTML = ""; return; }
+  if (!hasRegs(S.st)) { $("memTable").tBodies[0].innerHTML = ""; return; }
   let r;
   try { r = await api(`/api/memory?addr=${S.memAddr}&rows=${MEM_ROWS}`); } catch { return; }
   const fmtSel = $("memFmt").value;

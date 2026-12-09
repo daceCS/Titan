@@ -247,6 +247,11 @@ src/syscalls.*      MARS syscall services, java.util.Random, MMIO console
 src/assembler.*     two-pass assembler: lexer, directives, macros, pseudo-ops
 src/main.cpp        MARS-style command line
 src/disasm.*        disassembler for the Execute view
+src/target.*        the Target interface (ISA + board) and the target registry
+src/target_mips.*   the MIPS32 target: MARS assembler and CPU behind that interface
+src/uc_target.*     the ARM, x86 and RISC-V boards (Unicorn, Keystone, Capstone)
+src/lineasm.*       assembler front end shared by those targets: labels, sections, data, literal pools
+src/rv32asm.*       RISC-V RV32IM encoder
 src/gui.*           `titan gui`: local HTTP server and simulator session
 src/tools.*         backstep history and the tool engines (cache, BHT, statistics, memory map)
 src/mcp.*           `titan mcp`: the MCP server for coding agents
@@ -254,8 +259,57 @@ src/agent.*         the IDE's AI chat: runs local coding agents and streams thei
 src/gui/index.html  the IDE page (embedded at build time)
 app/                macOS app: window wrapper (Swift), Info.plist, icon generator
 examples/           sample programs copied into ~/Documents/Titan
-tests/              regression programs with expected output (make test)
+tests/              regression programs with expected output (make test); tests/targets/ are for the other machines
 ```
 
 MARS was written by Pete Sanderson and Kenneth Vollmar (MIT license). This is a clean
 reimplementation of its behaviour and does not contain MARS code.
+
+## Other machines: ARM, RISC-V, x86
+
+Besides MIPS, Titan can simulate boards built on other instruction sets. They are built on
+[Unicorn](https://www.unicorn-engine.org) (CPU emulation), [Keystone](https://www.keystone-engine.org)
+(assembling) and [Capstone](https://www.capstone-engine.org) (disassembling); RISC-V has its own
+assembler because Keystone has none. Install the libraries first, then `make`:
+
+```
+brew install unicorn keystone capstone     # macOS; Linux: your package manager or build from source
+make
+```
+
+Without them Titan still builds, with the MIPS target only (`make NO_UNICORN=1` forces that).
+
+| target id | machine | ISA |
+|---|---|---|
+| `mips` | MARS memory map (default) | MIPS32 |
+| `thumb` | generic Cortex-M3 MCU: 256 KB flash, 64 KB SRAM, 72 MHz | ARM Thumb-2 |
+| `rp2040` | Raspberry Pi Pico: 2 MB flash, 264 KB SRAM, 125 MHz | ARM Thumb (Cortex-M0+) |
+| `arm` | Raspberry Pi Zero, bare metal (kernel at 0x8000) | ARM 32-bit (ARM1176) |
+| `aarch64` | Raspberry Pi 4, bare metal (kernel at 0x80000) | AArch64 (Cortex-A72) |
+| `rv32` | RISC-V virt-like, 16 MB RAM | RV32IM |
+| `esp32c3` | ESP32-C3: instruction bus 0x42000000, 384 KB DRAM, 160 MHz | RV32IM |
+| `x86` | flat 32-bit PC | IA-32 |
+
+Choose the machine with a `target: id` comment in the first lines of the file (the IDE and
+`titan` both read it), with the Target menu in the IDE, or with `titan target rp2040 file.asm`.
+`titan list-targets` prints the list. Examples are in `examples/targets/`.
+
+Flash is read-only and unmapped addresses fault, so a store to flash or a stray pointer stops
+the program with a message, as on the real chip. Every target provides the same services through
+its system-call instruction (`svc #0`, `ecall` or `int 0x80`), with the number in `r7`, `x8`,
+`a7` or `eax` and the argument in `r0`, `x0`, `a0` or `ebx`: 1 print int, 4 print string,
+5 read int, 10 exit, 11 print char, 12 read char, 17 exit with code.
+
+Things to know:
+
+- Decimal numbers mean decimal (Keystone alone would read `#10` as hex; Titan rewrites them).
+- `ldr rd, =value` works on ARM and Thumb: values go into a pool after the code, or at `.ltorg`.
+- Not there yet: peripherals (GPIO, UART, timers), cycle-accurate timing (the clock is shown but not
+  modelled), backstepping and the Tools menu (MIPS only), AVR, and syntax highlighting for
+  non-MIPS assembly.
+
+## License
+
+Titan is free software, released under the GNU General Public License, version 2 or (at
+your option) any later version (`GPL-2.0-or-later`). See [LICENSE](LICENSE). Third-party
+credits and licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
