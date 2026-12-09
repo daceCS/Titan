@@ -1761,8 +1761,8 @@ BUILD.bitmap = w => {
   w.body.innerHTML = `<div class="row">
     <label>Unit width <select data-k="uw">${opts([1, 2, 4, 8, 16, 32], 1)}</select></label>
     <label>Unit height <select data-k="uh">${opts([1, 2, 4, 8, 16, 32], 1)}</select></label>
-    <label>Display width <select data-k="dw">${opts([64, 128, 256, 512, 1024], 512)}</select></label>
-    <label>Display height <select data-k="dh">${opts([64, 128, 256, 512, 1024], 256)}</select></label>
+    <label>Display width <select data-k="dw">${opts([64, 128, 256, 512, 1024, 2048, 4096], 512)}</select></label>
+    <label>Display height <select data-k="dh">${opts([64, 128, 256, 512, 1024, 2048, 4096], 256)}</select></label>
     <label>Base address <select data-k="base">${opts(BASES, "0x10010000")}</select></label></div>
     <canvas class="pix"></canvas>
     <p class="muted" style="margin:6px 0 0;font-size:11px">Each unit is one word: 0x00RRGGBB. Memory is read from the base address, row by row.</p>`;
@@ -1773,9 +1773,22 @@ async function drawBitmap() {
   const g = k => +w.body.querySelector(`[data-k=${k}]`).value;
   const cols = Math.max(1, g("dw") / g("uw") | 0), rows = Math.max(1, g("dh") / g("uh") | 0);
   const base = Number(w.body.querySelector("[data-k=base]").value);
+  // a high-resolution display is up to 64 MB per frame: redraw those at most twice a second
+  const now = performance.now();
+  if (cols * rows > (1 << 20) && now - (T.bmLast || 0) < 500) return;
+  T.bmLast = now;
   const cv = w.body.querySelector("canvas");
   if (cv.width !== cols || cv.height !== rows) { cv.width = cols; cv.height = rows; }
   cv.style.width = g("dw") + "px"; cv.style.aspectRatio = `${g("dw")} / ${g("dh")}`;
+  // grow the window to show the whole display (never beyond the screen), and shrink it back for a small one
+  const el = w.el, need = Math.min(g("dw") + 40, innerWidth - 20), needH = Math.min(g("dh") + 230, innerHeight - 60);
+  const wantW = Math.max(TOOLS.bitmap.w, need), wantH = Math.max(TOOLS.bitmap.h, needH);
+  if (w.sized !== `${wantW}x${wantH}`) {
+    w.sized = `${wantW}x${wantH}`;
+    el.style.width = wantW + "px"; el.style.height = wantH + "px";
+    el.style.left = Math.max(10, Math.min(el.offsetLeft, innerWidth - wantW - 10)) + "px";
+    el.style.top = Math.max(50, Math.min(el.offsetTop, innerHeight - wantH - 10)) + "px";
+  }
   T.bmBusy = true;
   try {
     const r = await fetch(`/api/bitmap?addr=${base}&words=${cols * rows}`);

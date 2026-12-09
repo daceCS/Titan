@@ -130,7 +130,8 @@ The command line has no GUI; `titan gui` (below) provides the IDE, backstepping 
   stores and the buffers filled by read syscalls. Recording runs the program at roughly 80
   million instructions/s, so a Run records only its first 100 million instructions and then
   continues at full speed without history; untick *backstep* for full speed from the start.
-- **Tools** menu, as in MARS: Bitmap Display, Keyboard and Display MMIO Simulator,
+- **Tools** menu, as in MARS: Bitmap Display (up to 4096 x 4096 pixels, where MARS stops at 1024; the
+  window grows to fit, and `examples/hires.asm` draws a 2048 x 1024 picture), Keyboard and Display MMIO Simulator,
   Instruction Counter, Instruction Statistics, Data Cache Simulator, Memory Reference
   Visualization, BHT Simulator, Floating Point Representation and Digital Lab Sim. Each opens
   as a movable window and follows the program while it runs. `examples/` has a demo for

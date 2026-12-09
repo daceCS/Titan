@@ -979,7 +979,7 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     return ok ? Response{200, "application/json", "{\"ok\":true}"} : err(409, "stop the program first");
   }
   if (p == "/api/bitmap") {
-    uint32_t words = static_cast<uint32_t>(std::min<unsigned long>(strtoul(req.q("words", "0").c_str(), nullptr, 0), 1u << 20));
+    uint32_t words = static_cast<uint32_t>(std::min<unsigned long>(strtoul(req.q("words", "0").c_str(), nullptr, 0), 1u << 24));
     return Response{200, "application/octet-stream",
                     s.memoryBytes(static_cast<uint32_t>(strtoul(req.q("addr", "0x10010000").c_str(), nullptr, 0)), words)};
   }
