@@ -120,6 +120,7 @@ The command line has no GUI; `mips gui` (below) provides the IDE, backstepping a
 - **Registers**, **Coproc 1** (float and double views) and **Coproc 0**; values that changed
   in the last step are highlighted.
 - **Run I/O**: program output, plus an input line for read syscalls.
+- **Claude Code chat** in the side bar: see [Coding agents](#coding-agents-claude-code-codex-mcp).
 - Toolbar: Assemble (F3), Run (F5), Step (F7), Backstep (F8), Pause (F9), Reset (F12), run
   speed (max or 2 to 1000 instructions per second), program arguments, and the `sm`/`db` options.
 - **Backstep** undoes the last 2,000 instructions one at a time: registers, FPU, HI/LO, memory
@@ -137,6 +138,24 @@ Folder…** (or Open File…) switches to another folder; files are read and sav
 the open folder. The server answers only its own page: requests from other websites are refused.
 
 ## Coding agents (Claude Code, Codex, MCP)
+
+### Claude Code chat in the IDE
+
+Click the speech-bubble icon in the activity bar (in the app also **View ▸ Claude Code Chat**, ⌃⌘I) to
+open a Claude Code chat in the side bar. Ask it to write, run or debug programs: it works in this
+window, so the files it writes open in the editor, and you watch it assemble, run and step the program
+in the Execute view, the registers and Run I/O. Each step it took is listed in the chat; click one to
+see what the simulator returned. **Stop** ends the current reply, and **+** starts a new chat.
+
+The chat needs [Claude Code](https://claude.com/claude-code) installed and signed in on this computer
+(`curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once). The IDE runs it in the
+background, one `claude -p` process per message (resumed for the next one), in the open folder, with only
+the `mips` tools below: it cannot run shell commands or touch files outside the simulator's workspace.
+Unsaved edits to the open file are saved before each message so Claude sees them. It looks for `claude`
+on the PATH, in `~/.local/bin` and the other usual places (set `MIPS_CLAUDE` to point elsewhere). The chat
+is not available in the Windows build yet.
+
+### Other agents and apps (MCP)
 
 `mips mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout,
 so coding agents can write, assemble, run and debug MIPS programs with the simulator. Register it
@@ -185,6 +204,8 @@ src/main.cpp        MARS-style command line
 src/disasm.*        disassembler for the Execute view
 src/gui.*           `mips gui`: local HTTP server and simulator session
 src/tools.*         backstep history and the tool engines (cache, BHT, statistics, memory map)
+src/mcp.*           `mips mcp`: the MCP server for coding agents
+src/agent.*         the IDE's Claude Code chat: runs `claude -p` and streams its output to the page
 src/gui/index.html  the IDE page (embedded at build time)
 app/                macOS app: window wrapper (Swift), Info.plist, icon generator
 examples/           sample programs copied into ~/Documents/MIPS

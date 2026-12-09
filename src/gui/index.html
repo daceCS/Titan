@@ -97,6 +97,8 @@ footer svg { width: 14px; height: 14px; fill: currentColor; }
 /* workbench layout */
 main { display: grid; grid-template-columns: 48px var(--sbw) minmax(0, 1fr) var(--regw); grid-template-rows: minmax(0, 1fr) var(--panelh); min-height: 0; }
 body.no-explorer main { grid-template-columns: 48px 0 minmax(0, 1fr) var(--regw); }
+body.view-chat main { grid-template-columns: 48px var(--agw) minmax(0, 1fr) var(--regw); }
+body.view-chat.no-explorer main { grid-template-columns: 48px 0 minmax(0, 1fr) var(--regw); }
 .activity { grid-row: 1 / span 2; grid-column: 1; background: var(--activity); display: flex; flex-direction: column; align-items: center; }
 .activity button { width: 48px; height: 48px; padding: 0; background: none; border: 0; border-left: 2px solid transparent; border-radius: 0; color: var(--activity-fg); display: grid; place-items: center; }
 .activity button:hover:not(:disabled) { background: none; color: var(--activity-active); }
@@ -114,6 +116,8 @@ body.no-explorer main { grid-template-columns: 48px 0 minmax(0, 1fr) var(--regw)
   #left { grid-row: 1; grid-column: 3; } #bottom { grid-row: 2; grid-column: 3; } #regs { grid-row: 3; grid-column: 3; border-left: 0; border-top: 1px solid var(--border); }
   #args { width: 200px; }
   .exec { grid-template-rows: minmax(0, 1fr) var(--datah, 190px); }
+  body.view-chat main { grid-template-columns: 48px min(var(--agw), 300px) 1fr; }
+  body.view-chat.no-explorer main { grid-template-columns: 48px 0 1fr; }
 }
 
 /* editor tabs */
@@ -235,8 +239,55 @@ tr.hitrow td { background: var(--hit); } tr.missrow td { background: var(--miss)
 .legend span { display: inline-flex; align-items: center; gap: 3px; }
 .legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; border: 1px solid var(--border); }
 
+/* Claude Code chat side bar */
+#chat { grid-row: 1 / span 2; grid-column: 2; position: relative; background: var(--sidebar); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+body:not(.view-chat) #chat, body.no-explorer #chat, body.view-chat #explorer { display: none; }
+#chat .xtitle { gap: 4px; padding-right: 8px; }
+#chat .xtitle span:first-child { flex: 1; }
+.chatacts button { width: 24px; height: 22px; padding: 0; background: none; border: 0; border-radius: 4px; display: grid; place-items: center; color: var(--text); }
+.chatacts button:hover:not(:disabled) { background: rgba(128, 128, 128, .25); }
+.chatacts svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+#chatLog { flex: 1; overflow: auto; min-height: 0; padding: 4px 14px 10px; user-select: text; line-height: 1.5; overflow-wrap: anywhere; }
+.cuser { margin: 12px 0 8px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; }
+.cbot { margin: 6px 0; }
+.cbot p { margin: 0 0 8px; }
+.cbot p:last-child { margin-bottom: 0; }
+.cbot pre, .ctool pre { margin: 4px 0 8px; padding: 6px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 4px;
+  font: 12px/1.45 var(--mono); overflow: auto; white-space: pre; max-height: 320px; }
+.cbot ul, .cbot ol { margin: 0 0 8px; padding-left: 20px; }
+.cbot table { width: auto; margin: 4px 0 8px; font: 12px/1.4 var(--ui); }
+.cbot th, .cbot td { border: 1px solid var(--border); padding: 3px 6px; vertical-align: top; text-align: left; }
+.cbot th { position: static; background: var(--panel); text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--text); }
+.cbot code { font: 12px var(--mono); padding: 0 3px; border-radius: 3px; background: rgba(128, 128, 128, .16); }
+.ctool { margin: 2px 0; font-size: 12px; color: var(--muted); }
+.ctool summary { list-style: none; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+.ctool summary::-webkit-details-marker { display: none; }
+.ctool summary:hover { color: var(--text); }
+.ctool .ic { flex: none; width: 12px; text-align: center; }
+.ctool.ok .ic { color: var(--ok); } .ctool.bad .ic { color: #f14c4c; }
+.ctool .d { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cnote { margin: 6px 0; font-size: 12px; color: var(--muted); white-space: pre-wrap; }
+.cnote.err { color: #f14c4c; }
+.cwork { margin: 6px 0; font-size: 12px; color: var(--muted); }
+.cwork::after { content: ""; animation: cdots 1.2s steps(4) infinite; }
+@keyframes cdots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.cempty { padding: 14px 4px; color: var(--muted); font-size: 12px; }
+.cempty b { display: block; color: var(--text); font-size: 13px; margin-bottom: 6px; }
+.cempty p { margin: 6px 0 10px; }
+.cempty .ex { display: block; width: 100%; text-align: left; margin: 4px 0; white-space: normal; }
+.cempty .cmd { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 10px; }
+.cempty .cmd pre { flex: 1; margin: 0; padding: 6px 8px; background: var(--panel); border: 1px solid var(--border); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.chatcompose { flex: none; padding: 8px 10px 10px; border-top: 1px solid var(--border); }
+#chatIn { display: block; width: 100%; min-height: 58px; max-height: 220px; resize: none; padding: 6px 8px; border-radius: 4px; outline: none;
+  background: var(--input); color: var(--text); border: 1px solid var(--input-border); font: 13px/1.4 var(--ui); }
+#chatIn:focus { border-color: var(--focus); }
+.chatbar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+#chatHint { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hidden { display: none !important; }
+
 /* explorer side bar */
-main { --sbw: 240px; --regw: 320px; --panelh: 220px; }
+main { --sbw: 240px; --agw: 360px; --regw: 320px; --panelh: 220px; }
 #explorer { grid-row: 1 / span 2; grid-column: 2; position: relative; background: var(--sidebar); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-width: 0; min-height: 0; user-select: none; }
 body.no-explorer #explorer { display: none; }
@@ -347,6 +398,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 <main>
   <nav class="activity" aria-label="Views">
     <button id="actExplorer" class="active" title="Explorer (Ctrl/Cmd+B)"><svg viewBox="0 0 24 24"><path d="M15 3H8.5A1.5 1.5 0 0 0 7 4.5v12A1.5 1.5 0 0 0 8.5 18h9a1.5 1.5 0 0 0 1.5-1.5V7z"/><path d="M15 3v4h4"/><path d="M4 7v12.5A1.5 1.5 0 0 0 5.5 21H15"/></svg></button>
+    <button id="actChat" title="Claude Code chat"><svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4 3.5V16h-.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M12 6.8l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg></button>
     <button data-tab="exec" title="Execute"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg></button>
   </nav>
   <aside id="explorer" aria-label="Explorer">
@@ -363,6 +415,17 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
     </div>
     <div id="xtree" tabindex="0" role="tree"></div>
     <div class="sash v" id="xsash" title="Drag to resize · double-click to reset"></div>
+  </aside>
+  <aside id="chat" aria-label="Claude Code">
+    <div class="xtitle"><span>Claude Code</span>
+      <span class="chatacts"><button id="chatNew" title="New chat"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></span></div>
+    <div id="chatLog"></div>
+    <div class="chatcompose">
+      <textarea id="chatIn" rows="3" spellcheck="true" placeholder="Ask Claude to write, run or debug MIPS code…"></textarea>
+      <div class="chatbar"><span id="chatHint">Enter to send · Shift+Enter for a new line</span>
+        <button id="chatStop" class="hidden" title="Stop Claude">Stop</button><button id="chatSend" class="primary">Send</button></div>
+    </div>
+    <div class="sash v" id="csash" title="Drag to resize · double-click to reset"></div>
   </aside>
   <section class="panel" id="left">
     <div class="tabs">
@@ -435,6 +498,8 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 <div class="qp hidden" id="agentDlg" role="dialog" aria-modal="true">
   <div class="qpbox agentbox">
     <h2>Connect Claude Code or Codex</h2>
+    <p>To chat with Claude Code inside this window, open the <a href="#" id="agentToChat">Claude Code chat</a> in the side bar
+      (the speech-bubble icon). To use an agent from a terminal or another app instead:</p>
     <p>Run one command once in a terminal. Then ask the agent things like <i>“write a MIPS program that sorts an array and run it”</i>
       or <i>“why does my program crash? step through it”</i>. While this window is open, you watch everything the agent does here;
       without it, the agent uses a simulator of its own in its project folder.</p>
@@ -714,23 +779,246 @@ $("xsection").addEventListener("click", () => {
   $("xsecTw").firstChild.style.transform = X.sectionOpen ? "rotate(90deg)" : "";
 });
 
-// Show or hide the side bar (the Explorer icon, or Ctrl/Cmd+B), and drag its edge to resize it.
-function showExplorer(on) {
-  document.body.classList.toggle("no-explorer", !on);
-  $("actExplorer").classList.toggle("active", on);
-  localStorage.setItem("mips.explorer.hidden", on ? "0" : "1");
+/* ---------- Claude Code chat (side bar): the server runs `claude -p` with the mips tools, the page polls its output ---------- */
+const C = { epoch: 0, next: 0, running: false, available: null, timer: null, loaded: false,
+  cur: null, curText: "", msgId: null, streamed: new Set(), tools: new Map(), gotResult: false };
+const TOOL_LABEL = { write_file: "Wrote", read_file: "Read", assemble: "Assembled", run: "Ran the program", step: "Stepped",
+  send_input: "Typed", set_breakpoints: "Set breakpoints", get_state: "Looked at the registers", read_memory: "Read memory at",
+  reset: "Reset the program", pause: "Paused the program", backstep: "Backstepped", open_folder: "Opened folder",
+  get_workspace: "Looked at the workspace" };
+const CHAT_EXAMPLES = ["Write a program that prints the first 20 prime numbers and run it",
+  "Explain what the open file does, line by line", "My program crashes. Step through it and find out why"];
+
+function chatInline(t) {
+  return esc(t).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/^#{1,6} +/gm, "").replace(/\n/g, "<br>");
 }
-$("actExplorer").addEventListener("click", () => showExplorer(document.body.classList.contains("no-explorer")));
+// A little Markdown: fenced code, inline code, bold, lists, tables, paragraphs.
+function chatBlock(p) {
+  const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => chatInline(c.trim()));
+  const item = /^\s*(?:[-*•]|\d+[.)])\s+/;
+  const kind = l => l.trim().startsWith("|") ? "table" : item.test(l) ? (/^\s*\d/.test(l) ? "ol" : "ul") : "p";
+  const groups = [];  // runs of lines of one kind: paragraph text, list items or table rows
+  for (const l of p.split("\n")) {
+    const k = kind(l), g = groups[groups.length - 1];
+    if (g && (g.k === k || (k === "p" && g.k !== "table" && g.k !== "p" && /^\s+\S/.test(l)))) g.lines.push(l);
+    else groups.push({ k, lines: [l] });
+  }
+  return groups.map(({ k, lines }) => {
+    if (k === "table" && lines.length >= 2 && /^[\s|:-]+$/.test(lines[1])) {
+      const head = cells(lines[0]).map(c => `<th>${c}</th>`).join("");
+      const body = lines.slice(2).map(l => `<tr>${cells(l).map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+      return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    }
+    if (k === "ul" || k === "ol") {  // an indented line continues the item above it
+      const items = [];
+      for (const l of lines) item.test(l) ? items.push(l.replace(item, "")) : items[items.length - 1] += "\n" + l.trim();
+      return `<${k}>${items.map(t => `<li>${chatInline(t)}</li>`).join("")}</${k}>`;
+    }
+    return `<p>${chatInline(lines.join("\n"))}</p>`;
+  }).join("");
+}
+function chatMd(src) {
+  return src.split("```").map((part, i) => {
+    if (i % 2) { const nl = part.indexOf("\n"); return `<pre>${esc((nl >= 0 ? part.slice(nl + 1) : part).replace(/\n$/, ""))}</pre>`; }
+    return part.split(/\n{2,}/).map(p => p.trim() ? chatBlock(p.replace(/^\n+|\s+$/g, "")) : "").join("");
+  }).join("");
+}
+function chatAdd(cls, html) {
+  const log = $("chatLog");
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
+  $("chatEmpty")?.remove();
+  const el = document.createElement("div");
+  el.className = cls;
+  el.innerHTML = html;
+  const work = $("chatWork");
+  log.insertBefore(el, work && work.parentNode === log ? work : null);
+  if (stick) log.scrollTop = log.scrollHeight;
+  return el;
+}
+const chatNote = (text, err) => chatAdd("cnote" + (err ? " err" : ""), esc(text));
+function chatScroll() { const log = $("chatLog"); if (log.scrollTop + log.clientHeight >= log.scrollHeight - 80) log.scrollTop = log.scrollHeight; }
+
+function chatEmpty(r) {
+  const log = $("chatLog");
+  log.innerHTML = "";
+  const box = document.createElement("div");
+  box.className = "cempty"; box.id = "chatEmpty";
+  if (r && r.available === false) {
+    box.innerHTML = r.reason ? `<b>Claude Code chat</b><p>${esc(r.reason)}</p>` :
+      `<b>Claude Code isn't installed</b><p>The chat runs Claude Code on this computer. Install it from a terminal:</p>
+       <div class="cmd"><pre id="cmdInstall">curl -fsSL https://claude.ai/install.sh | bash</pre><button data-copy="cmdInstall">Copy</button></div>
+       <p>Then run <code>claude</code> once in the terminal to sign in, and come back here.</p><button id="chatRecheck">Check again</button>`;
+  } else {
+    box.innerHTML = `<b>Claude Code</b><p>Ask Claude to write, run or debug MIPS programs. It works in this window: files it writes open
+      in the editor, and you can watch the program run in the Execute view, the registers and Run I/O.</p>` +
+      CHAT_EXAMPLES.map(x => `<button class="ex">${esc(x)}</button>`).join("");
+  }
+  log.appendChild(box);
+}
+$("chatLog").addEventListener("click", e => {
+  copyButton(e);
+  if (e.target.id === "chatRecheck") chatPoll();
+  const ex = e.target.closest(".ex");
+  if (ex) { $("chatIn").value = ex.textContent; $("chatIn").focus(); }
+});
+
+function chatToolLine(b) {
+  const name = b.name.replace(/^mcp__mips__/, ""), a = b.input || {};
+  const detail = a.path ?? (name === "send_input" ? JSON.stringify(a.text ?? "") : name === "step" || name === "backstep" ? (a.count > 1 ? a.count + " instructions" : "")
+    : name === "set_breakpoints" ? (a.lines || []).length ? "on lines " + a.lines.join(", ") : "(cleared)" : name === "read_memory" ? String(a.address ?? "") : "");
+  const el = chatAdd("ctool", `<details><summary><span class="ic">◌</span><span>${esc(TOOL_LABEL[name] || name)}</span><span class="d">${esc(String(detail))}</span></summary></details>`);
+  C.tools.set(b.id, el);
+}
+function chatToolDone(r) {
+  const el = C.tools.get(r.tool_use_id); if (!el) return;
+  const text = Array.isArray(r.content) ? r.content.map(c => c.text || "").join("\n") : String(r.content ?? "");
+  el.classList.add(r.is_error ? "bad" : "ok");
+  el.querySelector(".ic").textContent = r.is_error ? "✕" : "✓";
+  const pre = document.createElement("pre");
+  pre.textContent = text.length > 6000 ? text.slice(0, 6000) + "\n…" : text;
+  el.querySelector("details").appendChild(pre);
+}
+function chatEvent(ev) {
+  switch (ev.type) {
+    case "mips_user":
+      C.cur = null; C.gotResult = false;
+      chatAdd("cuser", esc(ev.text));
+      break;
+    case "system":
+      if (ev.subtype === "init") {
+        const m = (ev.mcp_servers || []).find(x => x.name === "mips");
+        if (m && m.status !== "connected") chatNote("The mips tools did not start (" + m.status + "), so Claude cannot use the simulator.", true);
+      }
+      break;
+    case "stream_event": {
+      const e = ev.event || {};
+      if (e.type === "message_start") C.msgId = e.message?.id;
+      else if (e.type === "content_block_start" && e.content_block?.type === "text") {
+        C.cur = chatAdd("cbot", ""); C.curText = e.content_block.text || "";
+        if (C.msgId) C.streamed.add(C.msgId);
+      } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && C.cur) {
+        C.curText += e.delta.text; C.cur.innerHTML = chatMd(C.curText); chatScroll();
+      } else if (e.type === "content_block_stop") C.cur = null;
+      break;
+    }
+    case "assistant":
+      for (const b of ev.message?.content || []) {
+        if (b.type === "text" && b.text && !C.streamed.has(ev.message.id)) chatAdd("cbot", chatMd(b.text));
+        else if (b.type === "tool_use") chatToolLine(b);
+      }
+      break;
+    case "user":
+      for (const b of Array.isArray(ev.message?.content) ? ev.message.content : [])
+        if (b.type === "tool_result") chatToolDone(b);
+      break;
+    case "result":
+      C.gotResult = true;
+      if (ev.is_error || ev.subtype !== "success") {
+        const why = ev.result || (ev.errors || []).join("\n") || ev.subtype;
+        chatNote(why + (/log ?in|api key|auth/i.test(why) ? "\nRun `claude` once in a terminal to sign in, then try again." : ""), true);
+      }
+      break;
+    case "mips_exit":
+      if (ev.stopped || ev.signal) chatNote("Stopped.");
+      else if (ev.code !== 0 && !C.gotResult) chatNote(`Claude Code quit with exit code ${ev.code}.`, true);
+      break;
+    case "mips_log":
+      if (ev.text.trim()) chatNote(ev.text, true);
+      break;
+  }
+}
+function chatSetRunning(on) {
+  C.running = on;
+  $("chatStop").classList.toggle("hidden", !on);
+  $("chatSend").disabled = on || C.available === false;
+  let work = $("chatWork");
+  if (on && !work) {
+    work = document.createElement("div"); work.id = "chatWork"; work.className = "cwork"; work.textContent = "Claude is working";
+    $("chatLog").appendChild(work); chatScroll();
+  } else if (!on && work) work.remove();
+}
+async function chatPoll() {
+  clearTimeout(C.timer); C.timer = null;
+  let r;
+  try { r = await api(`/api/agent?epoch=${C.epoch}&since=${C.next}`); }
+  catch { if (C.running) C.timer = setTimeout(chatPoll, 1000); return; }
+  if (r.epoch !== C.epoch || r.from !== C.next) {  // a new conversation (or this page just opened): rebuild it
+    C.epoch = r.epoch; C.next = 0; C.cur = null; C.msgId = null; C.streamed.clear(); C.tools.clear();
+    $("chatLog").innerHTML = "";
+    if (r.from !== 0) { C.loaded = false; return chatPoll(); }
+  }
+  C.available = r.available; C.loaded = true;
+  if (!r.lines.length && C.next === 0 && !r.running) chatEmpty(r);
+  else if ($("chatEmpty") && !r.available) chatEmpty(r);
+  for (const line of r.lines) {
+    let ev;
+    try { ev = JSON.parse(line); } catch { ev = null; }
+    chatEvent(ev && typeof ev === "object" ? ev : { type: "mips_log", text: line });
+  }
+  C.next = r.next;
+  chatSetRunning(r.running);
+  if (r.running) C.timer = setTimeout(chatPoll, 250);
+}
+function chatOpened() {
+  if (!C.loaded || !C.running) chatPoll();
+  if (document.readyState === "complete") setTimeout(() => $("chatIn").focus(), 0);  // not when the page opens
+}
+function showChat() { setSide("chat"); }
+window.showChat = showChat;
+
+async function chatSend() {
+  const text = $("chatIn").value.trim();
+  if (!text || C.running) return;
+  if (S.dirty && S.path) await save();  // so Claude reads what is in the editor
+  try { await post("/api/agent/send?file=" + encodeURIComponent(S.path || ""), text); }
+  catch (e) { chatNote(e.message, true); return; }
+  $("chatIn").value = "";
+  chatSetRunning(true);
+  chatPoll();
+}
+$("chatSend").addEventListener("click", chatSend);
+$("chatIn").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); }
+});
+$("chatIn").addEventListener("input", () => {
+  const t = $("chatIn"); t.style.height = "auto"; t.style.height = Math.min(220, Math.max(58, t.scrollHeight + 2)) + "px";
+});
+$("chatStop").addEventListener("click", () => post("/api/agent/stop").catch(() => {}));
+$("chatNew").addEventListener("click", async () => {
+  if (C.running && !confirm("Claude is still working. Stop it and start a new chat?")) return;
+  await post("/api/agent/reset").catch(() => {});
+  C.next = 0; chatPoll();
+  $("chatIn").focus();
+});
+
+// The side bar shows the Explorer or the Claude Code chat, or is hidden: the activity bar icons switch it,
+// and Ctrl/Cmd+B hides it or brings back the last view. Drag its edge to resize it.
+const sideView = () => document.body.classList.contains("no-explorer") ? null
+  : document.body.classList.contains("view-chat") ? "chat" : "explorer";
+function setSide(view) {
+  document.body.classList.toggle("no-explorer", !view);
+  if (view) document.body.classList.toggle("view-chat", view === "chat");
+  $("actExplorer").classList.toggle("active", view === "explorer");
+  $("actChat").classList.toggle("active", view === "chat");
+  localStorage.setItem("mips.explorer.hidden", view ? "0" : "1");
+  if (view) localStorage.setItem("mips.side", view);
+  if (view === "chat") chatOpened();
+}
+function showExplorer(on) { setSide(on ? "explorer" : null); }
+$("actExplorer").addEventListener("click", () => setSide(sideView() === "explorer" ? null : "explorer"));
+$("actChat").addEventListener("click", () => setSide(sideView() === "chat" ? null : "chat"));
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") { e.preventDefault(); openDialog("folder"); return; }
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
   const k = e.key.toLowerCase();
-  if (k === "b") { e.preventDefault(); showExplorer(document.body.classList.contains("no-explorer")); }
+  if (k === "b") { e.preventDefault(); setSide(sideView() ? null : localStorage.getItem("mips.side") || "explorer"); }
   else if (k === "o") { e.preventDefault(); openDialog("file"); }
   else if (k === "n") { e.preventDefault(); startNewFile(); }
 });
 (() => {
   if (localStorage.getItem("mips.explorer.hidden") === "1") showExplorer(false);
+  else if (localStorage.getItem("mips.side") === "chat") setSide("chat");
 })();
 
 /* ---------- File menu, Open File / Open Folder, recent folders ---------- */
@@ -756,6 +1044,7 @@ function renderFileMenu() {
     '<div class="msep"></div>' +
     item("save", "Save", "Ctrl+S") +
     '<div class="msep"></div>' +
+    item("chat", "Chat with Claude Code", "") +
     item("agent", "Connect Claude Code or Codex…", "");
 }
 $("btnFile").addEventListener("click", e => {
@@ -769,7 +1058,7 @@ $("fileMenu").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   $("fileMenu").classList.remove("open");
   if (b.dataset.recent) { openFolderPath(b.dataset.recent); return; }
-  ({ new: startNewFile, openFile: () => openDialog("file"), openFolder: () => openDialog("folder"), save, agent: showAgentSetup })[b.dataset.act]();
+  ({ new: startNewFile, openFile: () => openDialog("file"), openFolder: () => openDialog("folder"), save, agent: showAgentSetup, chat: () => showChat() })[b.dataset.act]();
 });
 $("xOpen").addEventListener("click", e => { e.stopPropagation(); openDialog("folder"); });
 
@@ -818,7 +1107,9 @@ window.showAgentSetup = showAgentSetup;
 $("agentClose").addEventListener("click", () => $("agentDlg").classList.add("hidden"));
 $("agentDlg").addEventListener("mousedown", e => { if (e.target.id === "agentDlg") $("agentDlg").classList.add("hidden"); });
 $("agentDlg").addEventListener("keydown", e => { if (e.key === "Escape") $("agentDlg").classList.add("hidden"); });
-$("agentDlg").addEventListener("click", async e => {
+$("agentToChat").addEventListener("click", e => { e.preventDefault(); $("agentDlg").classList.add("hidden"); showChat(); });
+$("agentDlg").addEventListener("click", e => copyButton(e));
+async function copyButton(e) {
   const b = e.target.closest("[data-copy]"); if (!b) return;
   const text = $(b.dataset.copy).textContent;
   try { await navigator.clipboard.writeText(text); }
@@ -827,7 +1118,7 @@ $("agentDlg").addEventListener("click", async e => {
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand("copy"); sel.removeAllRanges();
   }
   b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500);
-});
+}
 
 const D = { mode: "folder", path: "", parent: "", home: "", sep: "/", entries: [], hl: -1 };
 function openDialog(mode) {
@@ -935,8 +1226,10 @@ function makeSash(id, { prop, host, measure, sign, min, max, axis }) {
 const mainEl = () => document.querySelector("main");
 makeSash("xsash", { prop: "--sbw", host: "main", axis: "v", sign: 1, min: 170, measure: () => $("explorer").offsetWidth,
   max: () => Math.max(170, mainEl().clientWidth - 48 - $("regs").offsetWidth - 300) });
+makeSash("csash", { prop: "--agw", host: "main", axis: "v", sign: 1, min: 260, measure: () => $("chat").offsetWidth,
+  max: () => Math.max(260, mainEl().clientWidth - 48 - $("regs").offsetWidth - 300) });
 makeSash("sashRegs", { prop: "--regw", host: "main", axis: "v", sign: -1, min: 200, measure: () => $("regs").offsetWidth,
-  max: () => Math.max(200, mainEl().clientWidth - 48 - $("explorer").offsetWidth - 300) });
+  max: () => Math.max(200, mainEl().clientWidth - 48 - ($("explorer").offsetWidth || $("chat").offsetWidth) - 300) });
 makeSash("sashPanel", { prop: "--panelh", host: "main", axis: "h", sign: -1, min: 80, measure: () => $("bottom").offsetHeight,
   max: () => Math.max(80, mainEl().clientHeight - 120) });
 makeSash("sashData", { prop: "--datah", host: ".exec", axis: "h", sign: -1, min: 70, measure: () => $("sashData").parentElement.offsetHeight,

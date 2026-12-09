@@ -8,7 +8,7 @@ ifeq ($(OS),Windows_NT)
   LDFLAGS += -static -lws2_32
 endif
 
-SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp src/mcp.cpp
+SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp src/mcp.cpp src/agent.cpp
 OBJS := $(SRCS:src/%.cpp=build/%.o)
 APP  := build/MIPS.app
 

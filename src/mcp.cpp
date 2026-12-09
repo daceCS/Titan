@@ -295,7 +295,9 @@ class Api {
   void connect() {
     if (tried_) return;
     tried_ = true;
-    int p = guiDiscoveredPort();
+    // The IDE's chat panel names its own window; otherwise use the IDE opened last.
+    const char* env = getenv("MIPS_GUI_PORT");
+    int p = env && atoi(env) > 0 ? atoi(env) : guiDiscoveredPort();
     std::string out;
     if (p > 0 && guiApiRemote(p, "GET", "/api/config", "", out) == 200) port_ = p;
   }

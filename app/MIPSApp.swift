@@ -243,6 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   // MARK: menu
 
   @objc func showAgentSetup(_ sender: Any?) { webView.evaluateJavaScript("window.showAgentSetup && showAgentSetup()") }
+  @objc func showChat(_ sender: Any?) { webView.evaluateJavaScript("window.showChat && showChat()") }
 
   @objc func showWorkspace(_ sender: Any?) { NSWorkspace.shared.open(currentFolder ?? workspace) }
   @objc func reloadPage(_ sender: Any?) { webView.reload() }
@@ -286,6 +287,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     let viewMenu = NSMenu(title: "View")
     let rl = viewMenu.addItem(withTitle: "Reload", action: #selector(reloadPage(_:)), keyEquivalent: "r")
     rl.target = self
+    let chat = viewMenu.addItem(withTitle: "Claude Code Chat", action: #selector(showChat(_:)), keyEquivalent: "i")
+    chat.keyEquivalentModifierMask = [.command, .control]
+    chat.target = self
     viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
       .keyEquivalentModifierMask = [.command, .control]
     viewItem.submenu = viewMenu
@@ -300,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     let helpItem = NSMenuItem()
     let helpMenu = NSMenu(title: "Help")
+    helpMenu.addItem(withTitle: "Chat with Claude Code", action: #selector(showChat(_:)), keyEquivalent: "").target = self
     helpMenu.addItem(withTitle: "Connect Claude Code or Codex…", action: #selector(showAgentSetup(_:)), keyEquivalent: "").target = self
     helpItem.submenu = helpMenu
     main.addItem(helpItem)

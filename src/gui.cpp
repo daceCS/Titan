@@ -48,6 +48,7 @@ static bool sockValid(sock_t s) { return s >= 0; }
 #include <thread>
 #include <unordered_map>
 
+#include "agent.h"
 #include "assembler.h"
 #include "cpu.h"
 #include "disasm.h"
@@ -992,6 +993,22 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
           ",\"cwd\":" + jsonStr(ec ? "" : pathUtf8(cwd)) + "}}";
     return Response{200, "application/json", js};
   }
+  if (p == "/api/agent")
+    return Response{200, "application/json",
+                    agent::poll(strtoull(req.q("epoch", "0").c_str(), nullptr, 10), strtoull(req.q("since", "0").c_str(), nullptr, 10))};
+  if (p == "/api/agent/send" && req.method == "POST") {
+    if (req.client == "mcp") return err(403, "forbidden");
+    std::string e = agent::send(req.body, req.q("file"), exePath());
+    return e.empty() ? Response{200, "application/json", "{\"ok\":true}"} : err(409, e);
+  }
+  if (p == "/api/agent/stop" && req.method == "POST") {
+    agent::stop();
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/agent/reset" && req.method == "POST") {
+    agent::reset();
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
   if (p == "/api/listing") return Response{200, "application/json", s.listing()};
   if (p == "/api/memory") {
     uint32_t addr = static_cast<uint32_t>(strtoul(req.q("addr", "0x10010000").c_str(), nullptr, 0));
@@ -1132,6 +1149,8 @@ int runGui(int port, const std::string& initialFile, bool openBrowser) {
   }
   listen(srv, 32);
   writeDiscovery(port);
+  agent::setPort(port);
+  agent::installCleanup();
   std::string url = "http://127.0.0.1:" + std::to_string(port) + "/";
 #ifdef _WIN32
   printf("MIPS is running at %s\nKeep this window open while you use it; close it to quit.\n", url.c_str());
