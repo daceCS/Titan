@@ -35,10 +35,6 @@ jobs:
       - name: Fused vs unfused equivalence
         run: ./tests/fuse/check.sh
 
-      - name: "TEMPORARY: repeat the tracer check to catch an intermittent failure"
-        continue-on-error: true
-        run: make build/trace_test && for i in $(seq 1 12); do echo "=== round $i"; ./tests/trace_check.sh || true; done
-
       - name: Backstepping and tools tracer
         run: make build/trace_test && ./tests/trace_check.sh
 
