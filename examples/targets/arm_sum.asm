@@ -1,4 +1,5 @@
-@ ARM (A32), Raspberry Pi Zero: sum 1..10 and print it.   target: arm
+@ ARM (A32), no hardware limits: sum 1..10 and print it.   target: arm
+@ For the Raspberry Pi Zero (ARM1176, 16 MB), use   target: pi-zero
 @ Services (svc #0): number in r7, argument in r0:
 @   1 print int, 4 print string, 5 read int, 10 exit, 11 print char, 17 exit(code)
 .text

@@ -701,7 +701,8 @@ J Tools::list() {
                   schema({{"path", R"J({"type":"string","description":"Absolute folder path"})J"}}, {"path"}), false));
   tools.push(tool("assemble", "Assemble",
                   "Assemble a file from the workspace and load it into the simulator (MARS-compatible MIPS32 by default; "
-                  "also ARM, AArch64, x86 and RISC-V boards when built in, chosen with target or a 'target: id' comment). "
+                  "also, when built in, boards whose memory and instruction set are enforced (stm32f1, rp2040, pi-zero, pi4, esp32c3) and "
+                  "instruction sets without hardware limits (thumb, arm, aarch64, x86, rv32), chosen with target or a 'target: id' comment). "
                   "On MIPS: pseudo-instructions and MARS syscalls; other targets use svc/ecall/int 0x80 services 1, 4, 5, 10, 11, 12, 17. Returns errors with line numbers, or the labels and their addresses.",
                   schema({{"path", R"J({"type":"string","description":"File to assemble, relative to the workspace"})J"},
                           {"args", R"J({"type":"string","description":"Program arguments passed in $a0/$a1, as on a command line"})J"},

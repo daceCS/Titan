@@ -1,4 +1,4 @@
-# RISC-V RV32IM: sum 1..10 and print it.   target: rv32
+# RISC-V RV32IM, no hardware limits: sum 1..10 and print it.   target: rv32
 # For the ESP32-C3, use   target: esp32c3
 # Services (ecall): number in a7, argument in a0:
 #   1 print int, 4 print string, 5 read int, 10 exit, 11 print char, 17 exit(code)

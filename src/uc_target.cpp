@@ -37,7 +37,10 @@ struct ServiceAbi {
 };
 
 struct ArchDef {
+  TargetKind kind = TargetKind::Isa;
   std::string id, name, isa, boardId, boardName, boardDesc;
+  std::string chip;         // the CPU, as named in errors: "Cortex-M0+ (ARMv6-M)"
+  std::vector<int> forbid;  // Capstone instruction groups this board's CPU does not have
   uint32_t clockHz;
   uc_arch ucArch;
   int ucMode;
@@ -99,116 +102,206 @@ std::vector<UcReg> x86Regs() {
           {"eip", UC_X86_REG_EIP, 32, "special"}, {"eflags", UC_X86_REG_EFLAGS, 32, "special"}};
 }
 
+// The machines. Boards model a real chip: only its memory exists, flash is read-only,
+// SRAM cannot be executed from where the chip forbids it, and instructions the CPU lacks
+// (`forbid`, Capstone instruction groups) are refused. Instruction sets (TargetKind::Isa)
+// have no board: 1 GiB of memory that can be read, written and executed, and the most
+// capable CPU model Unicorn has.
 const std::vector<ArchDef>& archs() {
   static const std::vector<ArchDef> v = [] {
     std::vector<ArchDef> a;
-    auto base = [](ArchDef& d) {
-      d.comments = {"@", "//", ";"};
-      d.instrAlign = 2;
-    };
-    {  // ARM Thumb on a generic Cortex-M3 microcontroller (STM32F1-like memory map)
-      ArchDef d{};
-      base(d);
-      d.id = "thumb"; d.name = "ARM Thumb (Cortex-M3)"; d.isa = "ARMv7-M Thumb-2";
-      d.boardId = "cortex-m3"; d.boardName = "Generic Cortex-M3 MCU";
-      d.boardDesc = "256 KB flash at 0x08000000 (read-only), 64 KB SRAM at 0x20000000, 72 MHz (STM32F1-like).";
+    const uint32_t kIsaRam = 0x40000000;  // 1 GiB
+    // Everything a board's chip may lack, by Capstone group.
+    const std::vector<int> kNoFpu = {ARM_GRP_VFP2, ARM_GRP_VFP3, ARM_GRP_VFP4, ARM_GRP_DPVFP, ARM_GRP_FPARMV8,
+                                     ARM_GRP_NEON, ARM_GRP_CRYPTO, ARM_GRP_CRC, ARM_GRP_V8};
+
+    // ---- ARM Thumb (M-profile)
+    ArchDef thumb{};
+    thumb.comments = {"@", "//", ";"};
+    thumb.instrAlign = 2;
+    thumb.isa = "ARMv8-M Thumb-2 (with DSP and FPU)";
+    thumb.ucArch = UC_ARCH_ARM; thumb.ucMode = UC_MODE_THUMB | UC_MODE_MCLASS;
+    thumb.assembler = Asm::Keystone; thumb.ksArch = KS_ARCH_ARM; thumb.ksMode = KS_MODE_THUMB; thumb.ksNasm = false;
+    thumb.csArch = CS_ARCH_ARM; thumb.csMode = CS_MODE_THUMB | CS_MODE_MCLASS;
+    thumb.thumb = true; thumb.x86 = false;
+    thumb.regs = armRegs(true); thumb.pcReg = UC_ARM_REG_PC; thumb.spReg = UC_ARM_REG_SP;
+    thumb.abi = {UC_ARM_REG_R7, UC_ARM_REG_R0, UC_ARM_REG_R0};
+    // Every Cortex-M has the Private Peripheral Bus (NVIC, SysTick, the System Control Block
+    // with CPACR) at 0xE0000000. Its registers are plain memory here: they hold what the
+    // program writes, without acting on it.
+    const MemRegion ppb = {"Private Peripheral Bus", 0xE0000000, 0x100000, true, true, false};
+    {  // A generic Cortex-M3 microcontroller with an STM32F103's memory
+      ArchDef d = thumb;
+      d.kind = TargetKind::Board;
+      d.id = "stm32f1"; d.name = "STM32F103 (Cortex-M3)"; d.isa = "ARMv7-M Thumb-2"; d.chip = "Cortex-M3 (ARMv7-M, no DSP or FPU)";
+      d.boardId = "stm32f103"; d.boardName = "STM32F103 (Blue Pill class)";
+      d.boardDesc = "256 KB flash at 0x08000000 (read-only), 64 KB SRAM at 0x20000000, 72 MHz. Cortex-M3: Thumb-2, no DSP or floating point.";
       d.clockHz = 72000000;
-      d.ucArch = UC_ARCH_ARM; d.ucMode = UC_MODE_THUMB | UC_MODE_MCLASS; d.cpuModel = UC_CPU_ARM_CORTEX_M3;
-      d.assembler = Asm::Keystone; d.ksArch = KS_ARCH_ARM; d.ksMode = KS_MODE_THUMB; d.ksNasm = false;
-      d.csArch = CS_ARCH_ARM; d.csMode = CS_MODE_THUMB | CS_MODE_MCLASS;
-      d.regions = {{"Flash", 0x08000000, 0x40000, true, false, true}, {"SRAM", 0x20000000, 0x10000, true, true, false}};
+      d.cpuModel = UC_CPU_ARM_CORTEX_M3;
+      d.regions = {{"Flash", 0x08000000, 0x40000, true, false, true}, {"SRAM", 0x20000000, 0x10000, true, true, false}, ppb};
       d.textBase = 0x08000000; d.dataBase = 0x20000000; d.stackTop = 0x20010000;
-      d.thumb = true; d.x86 = false;
-      d.regs = armRegs(true); d.pcReg = UC_ARM_REG_PC; d.spReg = UC_ARM_REG_SP;
-      d.abi = {UC_ARM_REG_R7, UC_ARM_REG_R0, UC_ARM_REG_R0};
+      d.forbid = kNoFpu;
+      d.forbid.insert(d.forbid.end(), {ARM_GRP_THUMB2DSP, ARM_GRP_T2EXTRACTPACK});
       a.push_back(d);
-      // Raspberry Pi Pico: same ISA family, Cortex-M0+ (Thumb-1 plus a few Thumb-2 instructions).
-      d.id = "rp2040"; d.name = "Raspberry Pi Pico (RP2040, Cortex-M0+)"; d.isa = "ARMv6-M Thumb";
+    }
+    {  // Raspberry Pi Pico: Cortex-M0+, Thumb-1 plus bl, the barriers and mrs/msr
+      ArchDef d = thumb;
+      d.kind = TargetKind::Board;
+      d.id = "rp2040"; d.name = "Raspberry Pi Pico (RP2040, Cortex-M0+)"; d.isa = "ARMv6-M Thumb"; d.chip = "Cortex-M0+ (ARMv6-M)";
       d.boardId = "pico"; d.boardName = "Raspberry Pi Pico";
-      d.boardDesc = "2 MB flash at 0x10000000 (read-only), 264 KB SRAM at 0x20000000, 125 MHz. Cortex-M0+: no movw/movt.";
+      d.boardDesc = "2 MB flash at 0x10000000 (read-only), 264 KB SRAM at 0x20000000, 125 MHz. Cortex-M0+: 16-bit Thumb only (no movw/movt, cbz, it or .w forms).";
       d.clockHz = 125000000;
       d.cpuModel = UC_CPU_ARM_CORTEX_M0;
-      d.regions = {{"Flash (XIP)", 0x10000000, 0x200000, true, false, true}, {"SRAM", 0x20000000, 0x42000, true, true, false}};
+      d.regions = {{"Flash (XIP)", 0x10000000, 0x200000, true, false, true}, {"SRAM", 0x20000000, 0x42000, true, true, false}, ppb};
       d.textBase = 0x10000000; d.dataBase = 0x20000000; d.stackTop = 0x20042000;
+      d.forbid = kNoFpu;
+      d.forbid.insert(d.forbid.end(), {ARM_GRP_THUMB2, ARM_GRP_THUMB2DSP, ARM_GRP_T2EXTRACTPACK});
       a.push_back(d);
     }
-    {  // ARM (A32), a Raspberry Pi Zero running bare metal
-      ArchDef d{};
-      base(d);
-      d.id = "arm"; d.name = "ARM 32-bit (ARM1176, Raspberry Pi Zero)"; d.isa = "ARMv6 A32";
+    {  // Thumb on its own
+      ArchDef d = thumb;
+      d.kind = TargetKind::Isa;
+      d.id = "thumb"; d.name = "ARM Thumb-2 (M-profile, no limits)"; d.chip = "Cortex-M33";
+      d.boardId = "none"; d.boardName = "No board";
+      d.boardDesc = "1 GiB of memory from 0x0, readable, writable and executable; the most capable M-profile core (Cortex-M33: DSP, FPU).";
+      d.clockHz = 0;
+      d.cpuModel = UC_CPU_ARM_CORTEX_M33;
+      d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}, ppb};
+      d.textBase = 0x08000000; d.dataBase = 0x20000000; d.stackTop = kIsaRam;
+      a.push_back(d);
+    }
+
+    // ---- ARM (A32)
+    ArchDef arm{};
+    arm.comments = {"@", "//", ";"};
+    arm.instrAlign = 4;
+    arm.ucArch = UC_ARCH_ARM; arm.ucMode = UC_MODE_ARM;
+    arm.assembler = Asm::Keystone; arm.ksArch = KS_ARCH_ARM; arm.ksMode = KS_MODE_ARM; arm.ksNasm = false;
+    arm.csArch = CS_ARCH_ARM; arm.csMode = CS_MODE_ARM;
+    arm.thumb = false; arm.x86 = false;
+    arm.regs = armRegs(false); arm.pcReg = UC_ARM_REG_PC; arm.spReg = UC_ARM_REG_SP;
+    arm.abi = {UC_ARM_REG_R7, UC_ARM_REG_R0, UC_ARM_REG_R0};
+    {  // Raspberry Pi Zero, bare metal: ARM1176JZF-S (ARMv6 with VFPv2)
+      ArchDef d = arm;
+      d.kind = TargetKind::Board;
+      d.id = "pi-zero"; d.name = "Raspberry Pi Zero (ARM1176, bare metal)"; d.isa = "ARMv6 A32 + VFPv2"; d.chip = "ARM1176 (ARMv6)";
       d.boardId = "pi-zero"; d.boardName = "Raspberry Pi Zero (bare metal)";
-      d.boardDesc = "16 MB RAM from 0x0; the kernel image loads at 0x8000 as on a real Pi; 1 GHz.";
+      d.boardDesc = "16 MB RAM from 0x0; the kernel image loads at 0x8000 as on a real Pi; 1 GHz. ARMv6: no movw/movt, bit-field, divide or NEON instructions.";
       d.clockHz = 1000000000;
-      d.ucArch = UC_ARCH_ARM; d.ucMode = UC_MODE_ARM; d.cpuModel = UC_CPU_ARM_1176;
-      d.assembler = Asm::Keystone; d.ksArch = KS_ARCH_ARM; d.ksMode = KS_MODE_ARM; d.ksNasm = false;
-      d.csArch = CS_ARCH_ARM; d.csMode = CS_MODE_ARM;
-      d.instrAlign = 4;
+      d.cpuModel = UC_CPU_ARM_1176;
       d.regions = {{"RAM", 0x0, 0x1000000, true, true, true}};
       d.textBase = 0x8000; d.dataBase = 0x100000; d.stackTop = 0xF00000;
-      d.thumb = false; d.x86 = false;
-      d.regs = armRegs(false); d.pcReg = UC_ARM_REG_PC; d.spReg = UC_ARM_REG_SP;
-      d.abi = {UC_ARM_REG_R7, UC_ARM_REG_R0, UC_ARM_REG_R0};
+      d.forbid = {ARM_GRP_V6T2, ARM_GRP_V7, ARM_GRP_V8, ARM_GRP_DATABARRIER, ARM_GRP_DIVIDE, ARM_GRP_MULTPRO,
+                  ARM_GRP_VFP3, ARM_GRP_VFP4, ARM_GRP_FPARMV8, ARM_GRP_NEON, ARM_GRP_CRYPTO, ARM_GRP_CRC,
+                  ARM_GRP_VIRTUALIZATION};
       a.push_back(d);
     }
-    {  // AArch64, a Raspberry Pi 4 running bare metal
-      ArchDef d{};
-      base(d);
-      d.id = "aarch64"; d.name = "AArch64 (Cortex-A72, Raspberry Pi 4)"; d.isa = "ARMv8-A A64";
+    {  // A32 on its own
+      ArchDef d = arm;
+      d.kind = TargetKind::Isa;
+      d.id = "arm"; d.name = "ARM 32-bit (A32, no limits)"; d.isa = "ARMv8-A AArch32"; d.chip = "ARM (max)";
+      d.boardId = "none"; d.boardName = "No board";
+      d.boardDesc = "1 GiB of memory from 0x0, readable, writable and executable; the most capable 32-bit ARM core (VFP and NEON).";
+      d.clockHz = 0;
+      d.cpuModel = UC_CPU_ARM_MAX;
+      d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}};
+      d.textBase = 0x8000; d.dataBase = 0x100000; d.stackTop = kIsaRam;
+      a.push_back(d);
+    }
+
+    // ---- AArch64
+    ArchDef a64{};
+    a64.comments = {"@", "//", ";"};
+    a64.instrAlign = 4;
+    a64.ucArch = UC_ARCH_ARM64; a64.ucMode = UC_MODE_ARM;
+    a64.assembler = Asm::Keystone; a64.ksArch = KS_ARCH_ARM64; a64.ksMode = KS_MODE_LITTLE_ENDIAN; a64.ksNasm = false;
+    a64.csArch = CS_ARCH_ARM64; a64.csMode = CS_MODE_ARM;
+    a64.thumb = false; a64.x86 = false;
+    a64.regs = arm64Regs(); a64.pcReg = UC_ARM64_REG_PC; a64.spReg = UC_ARM64_REG_SP;
+    a64.abi = {UC_ARM64_REG_X8, UC_ARM64_REG_X0, UC_ARM64_REG_X0};
+    {  // Raspberry Pi 4, bare metal: Cortex-A72 (ARMv8.0-A with CRC; the BCM2711 has no crypto extension)
+      ArchDef d = a64;
+      d.kind = TargetKind::Board;
+      d.id = "pi4"; d.name = "Raspberry Pi 4 (Cortex-A72, bare metal)"; d.isa = "ARMv8.0-A A64"; d.chip = "Cortex-A72 (ARMv8.0-A)";
       d.boardId = "pi4"; d.boardName = "Raspberry Pi 4 (bare metal)";
-      d.boardDesc = "64 MB RAM from 0x0; the kernel image loads at 0x80000 as on a real Pi; 1.5 GHz.";
+      d.boardDesc = "64 MB RAM from 0x0; the kernel image loads at 0x80000 as on a real Pi; 1.5 GHz. ARMv8.0-A: no atomics (LSE), crypto or later extensions.";
       d.clockHz = 1500000000;
-      d.ucArch = UC_ARCH_ARM64; d.ucMode = UC_MODE_ARM; d.cpuModel = UC_CPU_ARM64_A72;
-      d.assembler = Asm::Keystone; d.ksArch = KS_ARCH_ARM64; d.ksMode = KS_MODE_LITTLE_ENDIAN; d.ksNasm = false;
-      d.csArch = CS_ARCH_ARM64; d.csMode = CS_MODE_ARM;
-      d.instrAlign = 4;
+      d.cpuModel = UC_CPU_ARM64_A72;
       d.regions = {{"RAM", 0x0, 0x4000000, true, true, true}};
       d.textBase = 0x80000; d.dataBase = 0x200000; d.stackTop = 0x3F00000;
-      d.thumb = false; d.x86 = false;
-      d.regs = arm64Regs(); d.pcReg = UC_ARM64_REG_PC; d.spReg = UC_ARM64_REG_SP;
-      d.abi = {UC_ARM64_REG_X8, UC_ARM64_REG_X0, UC_ARM64_REG_X0};
+      d.forbid = {ARM64_GRP_CRYPTO, ARM64_GRP_AES, ARM64_GRP_SHA2, ARM64_GRP_SHA3, ARM64_GRP_SM4, ARM64_GRP_LSE,
+                  ARM64_GRP_V8_1A, ARM64_GRP_V8_3A, ARM64_GRP_V8_4A, ARM64_GRP_RDM, ARM64_GRP_RCPC,
+                  ARM64_GRP_DOTPROD, ARM64_GRP_FULLFP16, ARM64_GRP_SVE, ARM64_GRP_SVE2, ARM64_GRP_SME,
+                  ARM64_GRP_MatMulFP32, ARM64_GRP_MatMulFP64, ARM64_GRP_MatMulInt8, ARM64_GRP_PAC};
       a.push_back(d);
     }
-    {  // 32-bit x86, flat
+    {  // A64 on its own
+      ArchDef d = a64;
+      d.kind = TargetKind::Isa;
+      d.id = "aarch64"; d.name = "AArch64 (A64, no limits)"; d.isa = "ARMv8-A A64 and later"; d.chip = "ARM64 (max)";
+      d.boardId = "none"; d.boardName = "No board";
+      d.boardDesc = "1 GiB of memory from 0x0 (addresses are 32-bit), readable, writable and executable; the most capable ARM64 core.";
+      d.clockHz = 0;
+      d.cpuModel = UC_CPU_ARM64_MAX;
+      d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}};
+      d.textBase = 0x80000; d.dataBase = 0x200000; d.stackTop = kIsaRam;
+      a.push_back(d);
+    }
+
+    // ---- x86
+    {  // 32-bit x86 on its own: flat memory, no segmentation or paging
       ArchDef d{};
+      d.kind = TargetKind::Isa;
       d.comments = {";", "//"};
       d.instrAlign = 1;
-      d.id = "x86"; d.name = "x86 32-bit (flat)"; d.isa = "IA-32";
-      d.boardId = "flat32"; d.boardName = "Flat 32-bit PC";
-      d.boardDesc = "Code at 0x08048000 (read-only), 8 MB of data and stack above it; no segmentation or paging.";
+      d.id = "x86"; d.name = "x86 32-bit (IA-32, no limits)"; d.isa = "IA-32"; d.chip = "x86 (EPYC Rome model)";
+      d.boardId = "none"; d.boardName = "No board";
+      d.boardDesc = "1 GiB of flat memory from 0x0, readable, writable and executable; code at 0x08048000; no segmentation or paging.";
       d.clockHz = 0;
-      d.ucArch = UC_ARCH_X86; d.ucMode = UC_MODE_32; d.cpuModel = -1;
+      d.ucArch = UC_ARCH_X86; d.ucMode = UC_MODE_32; d.cpuModel = UC_CPU_X86_EPYC_ROME;
       d.assembler = Asm::Keystone; d.ksArch = KS_ARCH_X86; d.ksMode = KS_MODE_32; d.ksNasm = true;
       d.csArch = CS_ARCH_X86; d.csMode = CS_MODE_32;
-      d.regions = {{"Code", 0x08048000, 0x100000, true, false, true}, {"Data + stack", 0x08148000, 0x800000, true, true, false}};
-      d.textBase = 0x08048000; d.dataBase = 0x08148000; d.stackTop = 0x08948000;
+      d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}};
+      d.textBase = 0x08048000; d.dataBase = 0x08148000; d.stackTop = kIsaRam;
       d.thumb = false; d.x86 = true;
       d.regs = x86Regs(); d.pcReg = UC_X86_REG_EIP; d.spReg = UC_X86_REG_ESP;
       d.abi = {UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_EAX};
       a.push_back(d);
     }
-    {  // RISC-V RV32IM
-      ArchDef d{};
-      d.comments = {"#", "//", ";"};
-      d.instrAlign = 4;
-      d.id = "rv32"; d.name = "RISC-V RV32IM"; d.isa = "RV32IM";
-      d.boardId = "virt"; d.boardName = "RISC-V virt-like";
-      d.boardDesc = "16 MB RAM at 0x80000000, like QEMU's virt board.";
-      d.clockHz = 0;
-      d.ucArch = UC_ARCH_RISCV; d.ucMode = UC_MODE_RISCV32; d.cpuModel = -1;
-      d.assembler = Asm::Rv32; d.ksArch = KS_ARCH_MAX; d.ksMode = 0; d.ksNasm = false;
-      d.csArch = CS_ARCH_RISCV; d.csMode = CS_MODE_RISCV32 | CS_MODE_RISCVC;
-      d.regions = {{"RAM", 0x80000000, 0x1000000, true, true, true}};
-      d.textBase = 0x80000000; d.dataBase = 0x80100000; d.stackTop = 0x80F00000;
-      d.thumb = false; d.x86 = false;
-      d.regs = rvRegs(); d.pcReg = UC_RISCV_REG_PC; d.spReg = UC_RISCV_REG_SP;
-      d.abi = {UC_RISCV_REG_A7, UC_RISCV_REG_A0, UC_RISCV_REG_A0};
-      a.push_back(d);
-      d.id = "esp32c3"; d.name = "ESP32-C3 (RISC-V RV32IM)";
+
+    // ---- RISC-V
+    ArchDef rv{};
+    rv.comments = {"#", "//", ";"};
+    rv.instrAlign = 4;
+    rv.isa = "RV32IM";
+    rv.ucArch = UC_ARCH_RISCV; rv.ucMode = UC_MODE_RISCV32;
+    rv.assembler = Asm::Rv32; rv.ksArch = KS_ARCH_MAX; rv.ksMode = 0; rv.ksNasm = false;
+    rv.csArch = CS_ARCH_RISCV; rv.csMode = CS_MODE_RISCV32 | CS_MODE_RISCVC;
+    rv.thumb = false; rv.x86 = false;
+    rv.regs = rvRegs(); rv.pcReg = UC_RISCV_REG_PC; rv.spReg = UC_RISCV_REG_SP;
+    rv.abi = {UC_RISCV_REG_A7, UC_RISCV_REG_A0, UC_RISCV_REG_A0};
+    {  // ESP32-C3: RV32IMC, code runs from the instruction bus, data from DRAM
+      ArchDef d = rv;
+      d.kind = TargetKind::Board;
+      d.id = "esp32c3"; d.name = "ESP32-C3 (RISC-V RV32IMC)"; d.isa = "RV32IMC"; d.chip = "ESP32-C3 (RV32IMC)";
       d.boardId = "esp32-c3"; d.boardName = "ESP32-C3";
-      d.boardDesc = "Instruction bus at 0x42000000 (read-only, 8 MB), 384 KB data RAM at 0x3FC80000, 160 MHz.";
+      d.boardDesc = "Instruction bus at 0x42000000 (read-only, 8 MB), 384 KB data RAM at 0x3FC80000 (not executable), 160 MHz.";
       d.clockHz = 160000000;
+      d.cpuModel = UC_CPU_RISCV32_SIFIVE_E31;  // RV32IMAC, the closest Unicorn has
       d.regions = {{"IROM", 0x42000000, 0x800000, true, false, true}, {"DRAM", 0x3FC80000, 0x60000, true, true, false}};
       d.textBase = 0x42000000; d.dataBase = 0x3FC80000; d.stackTop = 0x3FCE0000;
+      a.push_back(d);
+    }
+    {  // RV32 on its own
+      ArchDef d = rv;
+      d.kind = TargetKind::Isa;
+      d.id = "rv32"; d.name = "RISC-V RV32IM (no limits)"; d.chip = "RV32 (any)";
+      d.boardId = "none"; d.boardName = "No board";
+      d.boardDesc = "1 GiB of memory at 0x80000000, readable, writable and executable.";
+      d.clockHz = 0;
+      d.cpuModel = UC_CPU_RISCV32_ANY;
+      d.regions = {{"Memory", 0x80000000, kIsaRam, true, true, true}};
+      d.textBase = 0x80000000; d.dataBase = 0x80100000; d.stackTop = 0x80000000u + kIsaRam;
       a.push_back(d);
     }
     return a;
@@ -297,6 +390,7 @@ class UnicornTarget : public Target {
  public:
   explicit UnicornTarget(const ArchDef& d) : d_(d) {
     info_.id = d.id;
+    info_.kind = d.kind;
     info_.name = d.name;
     info_.isa = d.isa;
     info_.littleEndian = true;
@@ -307,10 +401,18 @@ class UnicornTarget : public Target {
     info_.board.regions = d.regions;
     for (const auto& r : d.regs) regs_.push_back({r.name, r.bits, r.group});
     if (cs_open(d.csArch, static_cast<cs_mode>(d.csMode), &cs_) != CS_ERR_OK) cs_ = 0;
+    // A second handle, with instruction details (groups), checks a board's instruction set.
+    if (!d.forbid.empty()) {
+      if (cs_open(d.csArch, static_cast<cs_mode>(d.csMode), &isa_) == CS_ERR_OK)
+        cs_option(isa_, CS_OPT_DETAIL, CS_OPT_ON);
+      else
+        isa_ = 0;
+    }
   }
   ~UnicornTarget() override {
     closeUc();
     if (cs_) cs_close(&cs_);
+    if (isa_) cs_close(&isa_);
   }
 
   const TargetInfo& info() const override { return info_; }
@@ -325,7 +427,9 @@ class UnicornTarget : public Target {
     if (d_.ucArch == UC_ARCH_ARM) ld.literals = d_.thumb ? LiteralPool::Thumb : LiteralPool::Arm;
     if (d_.assembler == Asm::Rv32) {
       ld.encode = rv32Encode;
-      return assembleLines(files, sources, ld);
+      Program p = assembleLines(files, sources, ld);
+      enforceBoard(p);
+      return p;
     }
     ks_engine* ks = nullptr;
     if (ks_open(d_.ksArch, d_.ksMode, &ks) != KS_ERR_OK) {
@@ -354,7 +458,92 @@ class UnicornTarget : public Target {
     };
     Program p = assembleLines(files, sources, ld);
     ks_close(ks);
+    enforceBoard(p);
     return p;
+  }
+
+  // The machine's limits, checked on an assembled program: its code and data must lie in
+  // memory that exists (code in executable memory), and on a board every instruction must be
+  // one the chip has. Each problem becomes an assembly error.
+  void enforceBoard(Program& p) const {
+    if (!p.errors.empty()) return;
+    auto where = [&](const SourceLoc& l) {
+      return (l.file >= 0 && static_cast<size_t>(l.file) < p.files.size() ? p.files[l.file] : std::string("?")) +
+             " line " + std::to_string(l.line) + ": ";
+    };
+    auto regionAt = [&](uint64_t a, uint64_t n) -> const MemRegion* {
+      for (const auto& r : d_.regions)
+        if (a >= r.base && a + n <= static_cast<uint64_t>(r.base) + r.size) return &r;
+      return nullptr;
+    };
+    auto describe = [&](bool exec) {
+      std::string s;
+      for (const auto& r : d_.regions) {
+        if (exec && !r.exec) continue;
+        if (!s.empty()) s += ", ";
+        s += r.name + " (" + sizeText(r.size) + " at " + hex32(r.base) + ")";
+      }
+      return s;
+    };
+    const std::string machine = d_.kind == TargetKind::Board ? "the " + d_.boardName : d_.name;
+    for (const auto& w : p.text) {
+      const MemRegion* r = regionAt(w.addr, w.size);
+      if (!r || !r->exec) {
+        uint64_t need = static_cast<uint64_t>(p.textEnd) - d_.textBase;
+        p.errors.push_back(where(w.loc) + "the code does not fit: it needs " + std::to_string(need) +
+                           " bytes from " + hex32(d_.textBase) + ", and code can only run from " + describe(true) +
+                           " on " + machine);
+        return;
+      }
+    }
+    for (const auto& c : p.data) {
+      if (c.bytes.empty() || regionAt(c.addr, c.bytes.size())) continue;
+      p.errors.push_back("the data does not fit: " + std::to_string(c.bytes.size()) + " bytes at " + hex32(c.addr) +
+                         " fall outside the memory of " + machine + ": " + describe(false));
+      return;
+    }
+    if (!isa_) return;
+    int bad = 0;
+    for (const auto& w : p.text) {
+      std::string what;
+      if (!w.bytes.empty() && forbiddenInsn(w.bytes.data(), w.bytes.size(), w.addr, what)) {
+        p.errors.push_back(where(w.loc) + "'" + what + "' is not an instruction of the " + d_.chip + " on " +
+                           machine);
+        if (++bad == 20) break;
+      }
+    }
+  }
+
+  // True when the first instruction in `code` belongs to an instruction group the board's
+  // CPU lacks; `what` gets its text.
+  bool forbiddenInsn(const uint8_t* code, size_t n, uint64_t addr, std::string& what) const {
+    if (!isa_) return false;
+    cs_insn* insn = nullptr;
+    size_t c = cs_disasm(isa_, code, n, addr, 1, &insn);
+    if (c == 0) return false;
+    bool bad = false;
+    const cs_detail* det = insn[0].detail;
+    for (uint8_t g = 0; det && g < det->groups_count && !bad; g++)
+      for (int f : d_.forbid)
+        if (det->groups[g] == f) { bad = true; break; }
+    if (bad) {
+      what = insn[0].mnemonic;
+      if (insn[0].op_str[0]) what += std::string(" ") + insn[0].op_str;
+    }
+    cs_free(insn, c);
+    return bad;
+  }
+
+  static std::string hex32(uint64_t v) {
+    char b[16];
+    snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v));
+    return b;
+  }
+  static std::string sizeText(uint64_t n) {
+    if (n >= (1u << 30) && n % (1u << 30) == 0) return std::to_string(n >> 30) + " GiB";
+    if (n >= (1u << 20) && n % (1u << 20) == 0) return std::to_string(n >> 20) + " MB";
+    if (n % 1024 == 0) return std::to_string(n >> 10) + " KB";
+    return std::to_string(n) + " bytes";
   }
 
   std::string disassemble(const AssembledWord& w) const override {
@@ -395,6 +584,7 @@ class UnicornTarget : public Target {
     // Per-instruction hooks exist only while finishing a run exactly (precise mode) and on
     // breakpoint addresses.
     blockCount_.clear();
+    isaChecked_.clear();
     bpHooks_.clear();
     hookedBps_.clear();
     preciseHook_ = 0;
@@ -428,6 +618,7 @@ class UnicornTarget : public Target {
     seenBlock_ = false;
     reason_ = Reason::None;
     startPc_ = readReg(d_.pcReg);
+    failPc_ = -1;
     if (!countEach()) syncBreakpointHooks();
     uc_err err = startEmu();
     if (overflow_ && err == UC_ERR_OK && reason_ == Reason::None && !exited_) {
@@ -447,12 +638,14 @@ class UnicornTarget : public Target {
     switch (reason_) {
       case Reason::Breakpoint: return StopReason::Breakpoint;
       case Reason::MaxSteps: return StopReason::MaxSteps;
-      case Reason::Error: errPc_ = now; return StopReason::Error;
+      case Reason::Error: errPc_ = failPc_ >= 0 ? static_cast<uint32_t>(failPc_) : now; return StopReason::Error;
       case Reason::None: break;
     }
     if (err != UC_ERR_OK) {
       errPc_ = now;
-      errMsg_ = !memErr_.empty() ? memErr_ : std::string(uc_strerror(err));
+      if (!memErr_.empty()) errMsg_ = memErr_;
+      else if (err == UC_ERR_INSN_INVALID) errMsg_ = illegalAt(now);
+      else errMsg_ = uc_strerror(err);
       return StopReason::Error;
     }
     if (now >= textEnd_) return StopReason::DropOff;
@@ -606,6 +799,11 @@ class UnicornTarget : public Target {
 
   static void blockCb(uc_engine* uc, uint64_t addr, uint32_t size, void* user) {
     auto* t = static_cast<UnicornTarget*>(user);
+    if (t->isa_ && t->blockBreaksIsa(addr, size)) {  // stop before the block runs
+      t->inBlock_ = false;
+      uc_emu_stop(uc);
+      return;
+    }
     if (t->precise_) return;  // codeCb counts every instruction
     if (t->seenBlock_) t->first_ = false;  // an instruction has run in this run
     t->seenBlock_ = true;
@@ -655,6 +853,12 @@ class UnicornTarget : public Target {
 
   static void intrCb(uc_engine* uc, uint32_t intno, void* user) {
     auto* t = static_cast<UnicornTarget*>(user);
+    std::string exc = t->cpuException(intno);
+    if (!exc.empty()) {
+      t->fail(exc);
+      uc_emu_stop(uc);
+      return;
+    }
     try {
       t->service(intno);
     } catch (const SimException& e) {
@@ -676,6 +880,59 @@ class UnicornTarget : public Target {
     snprintf(buf, sizeof buf, "%s at 0x%08llx (%d bytes)", what, static_cast<unsigned long long>(addr), size);
     t->memErr_ = buf;
     return false;
+  }
+
+  // A CPU exception other than the service call (svc, ecall, int 0x80), as an error
+  // message; "" for the service call. Unicorn reports QEMU's exception numbers.
+  std::string cpuException(uint32_t intno) const {
+    const uint32_t pc = 0;  // the error report adds the stopped pc
+    switch (d_.ucArch) {
+      case UC_ARCH_ARM:
+      case UC_ARCH_ARM64:
+        if (intno == 2) return "";  // EXCP_SWI: svc
+        if (intno == 1) return illegalAt(pc);  // EXCP_UDEF
+        return "CPU exception " + std::to_string(intno);
+      case UC_ARCH_RISCV:
+        if (intno == 8 || intno == 9 || intno == 11) return "";  // ecall from U, S or M mode
+        if (intno == 2) return illegalAt(pc);
+        if (intno == 3) return "ebreak";
+        return "CPU exception " + std::to_string(intno);
+      default:
+        return "";  // x86: service() checks for int 0x80
+    }
+  }
+
+  std::string illegalAt(uint32_t) const {
+    return "illegal instruction: not an instruction of the " + (d_.chip.empty() ? d_.name : d_.chip);
+  }
+
+  // Unicorn's CPU models run some instructions their chip lacks (its Cortex-M0 runs Thumb-2),
+  // so on a board each block is checked against the chip's instruction set the first time it
+  // runs. True (and the run fails) when it holds one the chip does not have.
+  bool blockBreaksIsa(uint64_t addr, uint32_t size) {
+    auto it = isaChecked_.find(addr);
+    if (it != isaChecked_.end() && it->second == size) return false;
+    std::vector<uint8_t> buf(size);
+    if (size == 0 || size > (1u << 20) || uc_mem_read(uc_, addr, buf.data(), size) != UC_ERR_OK) return false;
+    const uint8_t* code = buf.data();
+    size_t left = buf.size();
+    uint64_t at = addr;
+    cs_insn* insn = cs_malloc(isa_);
+    bool bad = false;
+    while (left > 0 && !bad) {
+      uint64_t here = at;
+      const uint8_t* start = code;
+      if (!cs_disasm_iter(isa_, &code, &left, &at, insn)) break;
+      std::string what;
+      if (forbiddenInsn(start, static_cast<size_t>(code - start), here, what)) {
+        fail("illegal instruction '" + what + "': not an instruction of the " + d_.chip);
+        failPc_ = static_cast<int64_t>(here);
+        bad = true;
+      }
+    }
+    cs_free(insn, 1);
+    if (!bad) isaChecked_[addr] = size;
+    return bad;
   }
 
   void fail(const std::string& msg) {
@@ -757,6 +1014,9 @@ class UnicornTarget : public Target {
   std::vector<RegInfo> regs_;
   uc_engine* uc_ = nullptr;
   csh cs_ = 0;
+  csh isa_ = 0;  // with details: checks a board's instruction set (see forbiddenInsn)
+  std::unordered_map<uint64_t, uint32_t> isaChecked_;  // block addr -> size, checked
+  int64_t failPc_ = -1;  // where a run failed, when not the stopped pc
   bool loaded_ = false;
   uint32_t textEnd_ = 0;
   uint64_t steps_ = 0;

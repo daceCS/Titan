@@ -200,6 +200,74 @@ static void registry() {
   }
 }
 
+// Boards enforce their chip's memory and instruction set; the instruction-set targets do not.
+static void boardLimits() {
+  auto has = [](const std::string& s, const char* part) { return s.find(part) != std::string::npos; };
+  auto runErr = [](const char* id, const std::string& src, StopReason* why = nullptr) {
+    auto t = makeTarget(id);
+    Program p = build(*t, src);
+    if (!p.errors.empty()) return std::string("assembly: ") + p.errors[0];
+    LoadOptions lo;
+    t->load(p, lo);
+    StopReason r = t->run(1000000);
+    if (why) *why = r;
+    return r == StopReason::Error ? t->errorMessage() : std::string("ok");
+  };
+  // Kinds and order: MIPS, the boards, then the instruction sets.
+  int last = 0;
+  for (auto& i : listTargets()) {
+    int k = static_cast<int>(i.kind);
+    CHECK(k >= last, "%s listed out of order", i.id.c_str());
+    last = k;
+  }
+  CHECK(makeTarget("rp2040")->info().kind == TargetKind::Board, "rp2040 is a board");
+  CHECK(makeTarget("thumb")->info().kind == TargetKind::Isa, "thumb is an instruction set");
+
+  // Instruction sets, at assembly time.
+  std::string e = runErr("rp2040", "main:\n movs r0, #1\n movw r1, #5\n");
+  CHECK(has(e, "line 3") && has(e, "movw") && has(e, "Cortex-M0+"), "rp2040 movw: %s", e.c_str());
+  e = runErr("rp2040", "main:\n cbz r0, main\n");
+  CHECK(has(e, "cbz"), "rp2040 cbz: %s", e.c_str());
+  e = runErr("stm32f1", "main:\n qadd r0, r1, r2\n");
+  CHECK(has(e, "qadd") && has(e, "Cortex-M3"), "stm32f1 DSP: %s", e.c_str());
+  e = runErr("stm32f1", "main:\n vmov s0, r1\n");
+  CHECK(has(e, "vmov"), "stm32f1 FPU: %s", e.c_str());
+  e = runErr("pi-zero", "main:\n movw r0, #1\n");
+  CHECK(has(e, "movw") && has(e, "ARM1176"), "pi-zero movw: %s", e.c_str());
+  // ... and allowed without a board.
+  CHECK(runErr("thumb", "main:\n movw r0, #1\n ubfx r0, r0, #0, #1\n movs r7, #10\n svc #0\n") == "ok", "thumb movw");
+  CHECK(runErr("stm32f1", "main:\n movw r0, #1\n ubfx r0, r0, #0, #1\n movs r7, #10\n svc #0\n") == "ok", "stm32f1 movw");
+  CHECK(runErr("arm", "main:\n movw r0, #1\n mov r7, #10\n svc #0\n") == "ok", "arm movw");
+
+  // An instruction the chip lacks, hidden in data, is stopped when it runs.
+  StopReason why = StopReason::Exit;
+  e = runErr("rp2040", "main:\n b x\n.align 2\nx: .word 0x0001f240\n", &why);
+  CHECK(why == StopReason::Error && has(e, "illegal instruction") && has(e, "movw"), "rp2040 hidden movw: %s", e.c_str());
+  // CPU exceptions are errors, not service calls.
+  e = runErr("pi4", "main:\n mov x8, #10\n .word 0\n");
+  CHECK(has(e, "illegal instruction") && has(e, "Cortex-A72"), "pi4 udf: %s", e.c_str());
+  e = runErr("aarch64", "main:\n mov x8, #10\n .word 0\n");
+  CHECK(has(e, "illegal instruction"), "aarch64 udf: %s", e.c_str());
+  e = runErr("rv32", "main:\n li a7, 10\n .word 0\n");
+  CHECK(has(e, "illegal instruction"), "rv32 illegal: %s", e.c_str());
+  e = runErr("x86", "main:\n mov eax, 10\n ud2\n");
+  CHECK(has(e, "illegal instruction"), "x86 ud2: %s", e.c_str());
+
+  // Memory: what does not fit is refused when assembled...
+  e = runErr("rp2040", "main:\n movs r7, #10\n svc #0\n.space 2100000\n movs r0, #1\n");
+  CHECK(has(e, "line 5") && has(e, "does not fit") && has(e, "2 MB"), "rp2040 code size: %s", e.c_str());
+  e = runErr("stm32f1", ".data\nbuf: .space 70000\n.text\nmain:\n movs r7, #10\n svc #0\n");
+  CHECK(has(e, "data does not fit") && has(e, "64 KB"), "stm32f1 data size: %s", e.c_str());
+  CHECK(runErr("thumb", ".data\nbuf: .space 70000\n.text\nmain:\n movs r7, #10\n svc #0\n") == "ok", "thumb big data");
+  // ... and the chip's memory map holds at run time.
+  e = runErr("pi-zero", "main:\n ldr r0, =0x30000000\n str r0, [r0]\n");
+  CHECK(has(e, "unmapped"), "pi-zero past RAM: %s", e.c_str());
+  CHECK(runErr("arm", "main:\n ldr r0, =0x30000000\n str r0, [r0]\n mov r7, #10\n svc #0\n") == "ok", "arm 1 GiB");
+  e = runErr("esp32c3", ".data\nd: .word 0x13\n.text\nmain:\n la t0, d\n jr t0\n");
+  CHECK(has(e, "non-executable"), "esp32c3 DRAM fetch: %s", e.c_str());
+  CHECK(runErr("rp2040", "main:\n ldr r0, =0xE000E010\n str r0, [r0]\n movs r7, #10\n svc #0\n") == "ok", "rp2040 PPB");
+}
+
 int main() {
   rvEncodings();
   roundTrip("rv32", {{"addi a0, a0, 1", "addi a0, a0, 1"}, {"lw a1, 8(sp)", "lw a1, 8(sp)"}, {"mul a2, a0, a1", "mul a2, a0, a1"},
@@ -211,6 +279,7 @@ int main() {
   breakpointsAndSteps();
   errorsAndPools();
   registry();
+  boardLimits();
   printf("target tests: %d passed, %d failed\n", passed, failed);
   return failed ? 1 : 0;
 }

@@ -1,5 +1,5 @@
-@ ARM Thumb on a Cortex-M3: sum 1..10 and print it.   target: thumb
-@ For the Raspberry Pi Pico, use   target: rp2040
+@ ARM Thumb, no hardware limits: sum 1..10 and print it.   target: thumb
+@ For a board, use   target: stm32f1   (Cortex-M3)   or   target: rp2040   (Raspberry Pi Pico)
 @ Services (svc #0): number in r7, argument in r0:
 @   1 print int, 4 print string, 5 read int, 10 exit, 11 print char, 17 exit(code)
 .text
