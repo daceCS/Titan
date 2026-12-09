@@ -162,6 +162,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   }
   var titleObserver: NSKeyValueObservation?
 
+  // MARK: Camera tool
+
+  // The page asks for the webcam (Tools > Camera). Only the IDE's own page on
+  // 127.0.0.1 gets it, and only the camera; macOS still asks the user once.
+  func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+               initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+               decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+    decisionHandler(origin.host == "127.0.0.1" && type == .camera ? .grant : .deny)
+  }
+
   // MARK: JavaScript dialogs (alert / confirm / prompt)
 
   func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,

@@ -211,6 +211,39 @@ class Session {
       }
     };
     hooks_.labKey = [this]() { return labKey_.load(); };
+    hooks_.bitmapClickReady = [this]() {
+      return bitmapClickCount_.load(std::memory_order_acquire) > 0;
+    };
+    hooks_.bitmapClickPeek = [this](BitmapClick& out) {
+      std::lock_guard<std::mutex> io(ioMu_);
+      if (bitmapClicks_.empty()) return false;
+      out = bitmapClicks_.front();
+      return true;
+    };
+    hooks_.bitmapClickPop = [this](BitmapClick& out) {
+      std::lock_guard<std::mutex> io(ioMu_);
+      if (bitmapClicks_.empty()) return false;
+      out = bitmapClicks_.front();
+      bitmapClicks_.pop_front();
+      bitmapClickCount_.store(bitmapClicks_.size(), std::memory_order_release);
+      return true;
+    };
+    hooks_.cameraInfo = [this](uint32_t& w, uint32_t& h, bool& live) {
+      std::lock_guard<std::mutex> cl(camMu_);
+      w = camW_;
+      h = camH_;
+      live = camSeq_ > 0 && std::chrono::steady_clock::now() - camTime_ < std::chrono::seconds(2);
+      return camSeq_;
+    };
+    hooks_.cameraTake = [this](uint64_t after, std::vector<uint32_t>& px, uint32_t& w, uint32_t& h, uint64_t& seq) {
+      std::lock_guard<std::mutex> cl(camMu_);
+      if (camSeq_ <= after || camFrame_.empty()) return false;
+      px = camFrame_;
+      w = camW_;
+      h = camH_;
+      seq = camSeq_;
+      return true;
+    };
   }
   ~Session() { stopRunner(); }
 
@@ -345,6 +378,10 @@ class Session {
       mmioBase_ += mmioOut_.size();
       mmioOut_.clear();
       mmioKeys_.clear();
+    } else if (tool == "bitmap") {
+      std::lock_guard<std::mutex> io(ioMu_);
+      bitmapClicks_.clear();
+      bitmapClickCount_.store(0, std::memory_order_release);
     }
   }
 
@@ -362,7 +399,7 @@ class Session {
       size_t from = std::max(mmioFrom, mmioBase_);
       if (from > end) from = mmioBase_;
       js << ",\"mmioEnd\":" << end << ",\"mmioFrom\":" << from << ",\"mmio\":" << jsonStr(mmioOut_.substr(from - mmioBase_))
-         << ",\"mmioQueued\":" << mmioKeys_.size();
+         << ",\"mmioQueued\":" << mmioKeys_.size() << ",\"bitmapQueued\":" << bitmapClicks_.size();
     }
     js << "}";
     return js.str();
@@ -373,6 +410,36 @@ class Session {
     for (char ch : text) mmioKeys_.push_back(ch);
   }
   void setLabKey(int k) { labKey_ = k < 0 || k > 15 ? -1 : k; }
+  void bitmapClick(uint32_t x, uint32_t y, uint32_t button) {
+    if (button < 1 || button > 3) return;
+    std::lock_guard<std::mutex> io(ioMu_);
+    if (bitmapClicks_.size() >= 256) bitmapClicks_.pop_front();
+    bitmapClicks_.push_back(BitmapClick{x, y, button});
+    bitmapClickCount_.store(bitmapClicks_.size(), std::memory_order_release);
+  }
+
+  // Camera tool: the page posts each frame as little-endian 0x00RRGGBB words.
+  bool cameraFrame(uint32_t w, uint32_t h, const std::string& body) {
+    if (w == 0 || h == 0 || w > 1024 || h > 1024 || body.size() != static_cast<size_t>(w) * h * 4) return false;
+    std::lock_guard<std::mutex> cl(camMu_);
+    camFrame_.resize(static_cast<size_t>(w) * h);
+    memcpy(camFrame_.data(), body.data(), body.size());
+    camW_ = w;
+    camH_ = h;
+    camSeq_++;
+    camTime_ = std::chrono::steady_clock::now();
+    return true;
+  }
+  void cameraStop() {
+    std::lock_guard<std::mutex> cl(camMu_);
+    camTime_ = std::chrono::steady_clock::time_point();
+  }
+  std::string cameraJson() {
+    std::lock_guard<std::mutex> cl(camMu_);
+    std::ostringstream js;
+    js << "{\"frames\":" << camSeq_ << ",\"w\":" << camW_ << ",\"h\":" << camH_ << "}";
+    return js.str();
+  }
 
   // Raw memory words for the Bitmap Display, little-endian.
   std::string memoryBytes(uint32_t addr, uint32_t words) {
@@ -507,6 +574,8 @@ class Session {
       mmioBase_ += mmioOut_.size();
       mmioOut_.clear();
       mmioKeys_.clear();
+      bitmapClicks_.clear();
+      bitmapClickCount_.store(0, std::memory_order_release);
     }
     status_ = ST_READY;
     message_.clear();
@@ -646,6 +715,13 @@ class Session {
   std::string mmioOut_;        // Keyboard and Display MMIO tool: display text
   size_t mmioBase_ = 0;        // offset of mmioOut_[0] in all display text
   std::deque<char> mmioKeys_;  // keys typed into the tool, not yet read
+  std::deque<BitmapClick> bitmapClicks_;  // clicks on the Bitmap Display, not yet read
+  std::atomic<size_t> bitmapClickCount_{0};
+  std::mutex camMu_;                       // Camera tool: the latest frame
+  std::vector<uint32_t> camFrame_;
+  uint32_t camW_ = 0, camH_ = 0;
+  uint64_t camSeq_ = 0;
+  std::chrono::steady_clock::time_point camTime_;
   std::string console_;
   size_t conBase_ = 0;
   std::deque<char> input_;
@@ -983,6 +1059,25 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     return Response{200, "application/octet-stream",
                     s.memoryBytes(static_cast<uint32_t>(strtoul(req.q("addr", "0x10010000").c_str(), nullptr, 0)), words)};
   }
+  if (p == "/api/bitmap/click" && req.method == "POST") {
+    uint32_t x = static_cast<uint32_t>(strtoul(req.q("x", "0").c_str(), nullptr, 0));
+    uint32_t y = static_cast<uint32_t>(strtoul(req.q("y", "0").c_str(), nullptr, 0));
+    uint32_t button = static_cast<uint32_t>(strtoul(req.q("button", "1").c_str(), nullptr, 0));
+    if (button < 1 || button > 3) return err(400, "invalid button (1=left, 2=right, 3=middle)");
+    s.bitmapClick(x, y, button);
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/camera/frame" && req.method == "POST") {
+    uint32_t w = static_cast<uint32_t>(strtoul(req.q("w", "0").c_str(), nullptr, 10));
+    uint32_t h = static_cast<uint32_t>(strtoul(req.q("h", "0").c_str(), nullptr, 10));
+    if (!s.cameraFrame(w, h, req.body)) return err(400, "frame must be w*h*4 bytes, at most 1024 x 1024");
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/camera/stop" && req.method == "POST") {
+    s.cameraStop();
+    return Response{200, "application/json", "{\"ok\":true}"};
+  }
+  if (p == "/api/camera") return Response{200, "application/json", s.cameraJson()};
   if (p == "/api/state") {
     std::string js = s.state(strtoull(req.q("con", "0").c_str(), nullptr, 10));
     std::error_code ec;

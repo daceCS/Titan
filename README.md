@@ -136,28 +136,65 @@ The command line has no GUI; `titan gui` (below) provides the IDE, backstepping 
   Visualization, BHT Simulator, Floating Point Representation and Digital Lab Sim. Each opens
   as a movable window and follows the program while it runs. `examples/` has a demo for
   several of them (`bitmap.asm`, `echo.asm`, `cache.asm`, `keypad.asm`).
+- **Camera** (Tools menu, a Titan addition): streams webcam frames (or a still image) into
+  memory so programs can do image recognition. Frames are square (16 x 16 up to 512 x 512),
+  one 0x00RRGGBB word per pixel, row by row. Reading `0xffff0030` copies the newest frame to
+  the frame address and returns bit 0 = 1 (bit 1 = 1 while the camera streams); the width is
+  at `0xffff0034`, the height at `0xffff0038`, and the frame address at `0xffff003c` (default
+  `0x10010000`, the Bitmap Display base, so the Bitmap Display shows the live picture).
+  `examples/camera.asm` is a teachable recognizer: name up to four things, teach each by
+  typing its number in Run I/O, and it names what the camera sees (nearest neighbour on an
+  8 x 8 colour grid). The macOS app asks for camera permission the first time. Frame copies
+  are not recorded for Backstep.
 
 The page is embedded in the binary, so there is nothing else to install. **File ▸ Open
 Folder…** (or Open File…) switches to another folder; files are read and saved only inside
 the open folder. The server answers only its own page: requests from other websites are refused.
 
-## Coding agents (Claude Code, Codex, MCP)
+### A neural network in MIPS: person detection
 
-### Claude Code chat in the IDE
+`examples/person_detect.asm` runs TensorFlow Lite Micro's
+[person-detection model](https://github.com/tensorflow/tflite-micro/tree/main/tensorflow/lite/micro/examples/person_detection)
+(an int8 MobileNet V1 0.25 with 96 x 96 grayscale input, 29 layers, 7.2 million multiply-adds
+per picture, Apache 2.0) in plain MIPS integer instructions. It uses the same fixed-point
+arithmetic as TensorFlow Lite's reference kernels, so its outputs match TensorFlow Lite bit for bit.
+One picture takes about 122 million instructions: roughly 0.12 s in Titan at full speed.
 
-Click the speech-bubble icon in the activity bar (in the app also **View ▸ Claude Code Chat**, ⌃⌘I) to
-open a Claude Code chat in the side bar. Ask it to write, run or debug programs: it works in this
-window, so the files it writes open in the editor, and you watch it assemble, run and step the program
-in the Execute view, the registers and Run I/O. Each step it took is listed in the chat; click one to
-see what the simulator returned. **Stop** ends the current reply, and **+** starts a new chat.
+- **Live:** open `person_detect.asm`, untick *backstep*, open **Tools ▸ Camera** (96 x 96)
+  and optionally the Bitmap Display (unit 4 x 4, display 384 x 384, base `0x10010000`), then
+  Run. It prints `PERSON detected` / `no person` with a score, and draws the score as a bar.
+- **One picture:** `./build/titan nc person_detect.asm pa image.raw` (96 x 96 grayscale bytes)
+  prints the two logits and the person score.
 
-The chat needs [Claude Code](https://claude.com/claude-code) installed and signed in on this computer
-(`curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once). The IDE runs it in the
-background, one `claude -p` process per message (resumed for the next one), in the open folder, with only
-the `titan` tools below: it cannot run shell commands or touch files outside the simulator's workspace.
-Unsaved edits to the open file are saved before each message so Claude sees them. It looks for `claude`
-on the PATH, in `~/.local/bin` and the other usual places (set `TITAN_CLAUDE` to point elsewhere). The chat
-is not available in the Windows build yet.
+The weights come from `examples/person_detect.bin`, made by
+`tools/export_person_detect.py` (needs `pip install numpy tflite`), which also holds a NumPy
+reference of the integer inference. `make test` checks the MIPS logits for TensorFlow Lite
+Micro's two test pictures (`tests/person_detect/`) against TensorFlow Lite's.
+
+## Coding agents (AI Chat and MCP)
+
+### AI Chat in the IDE
+
+Click the speech-bubble icon in the activity bar (in the app also **View ▸ AI Chat**, ⌃⌘I) to
+open the AI Chat panel in the side bar and choose a local coding agent:
+
+- **Claude Code** (`claude` — Claude account; override path with `TITAN_CLAUDE`)
+- **Codex** (`codex` — ChatGPT / OpenAI account; override path with `TITAN_CODEX`)
+- **Antigravity (Google)** (`agy` — Google account; override path with `TITAN_ANTIGRAVITY`)
+- **Gemini CLI** (`gemini` — Gemini API key or Enterprise account; override path with `TITAN_GEMINI`)
+- **GitHub Copilot** (`copilot` — GitHub Copilot account; override path with `TITAN_COPILOT`)
+- **Cursor** (`cursor-agent` / `agent` — Cursor account; override path with `TITAN_CURSOR`)
+- **OpenCode** (`opencode` — ChatGPT, Claude, Copilot, Gemini, and more; override path with `TITAN_OPENCODE`)
+
+Ask the selected agent to write, run or debug programs: it works in this window via `titan mcp`, so the
+files it writes open in the editor, and you watch it assemble, run and step the program in the Execute view,
+the registers and Run I/O. Each step it took is listed in the chat; click one to see what the simulator
+returned. **Stop** ends the current reply, and **+** starts a new chat.
+
+Each agent uses your own local CLI installation and account sign-in (if an agent isn't installed yet, the
+chat panel shows the install and sign-in command with Copy buttons). Unsaved edits to the open file are
+saved before each message so the agent sees them. Titan automatically searches `PATH`, `~/.local/bin`,
+Homebrew, nvm, bun, and app bundles. The built-in chat is not available in the Windows build yet.
 
 ### Other agents and apps (MCP)
 

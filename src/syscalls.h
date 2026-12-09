@@ -2,11 +2,19 @@
 #pragma once
 #include <cstdint>
 #include <map>
+#include <vector>
 #include <string>
 
 #include <functional>
 
 class CPU;
+
+// Bitmap Display mouse click event (unit coordinates + button: 1=left, 2=right, 3=middle).
+struct BitmapClick {
+  uint32_t x = 0;
+  uint32_t y = 0;
+  uint32_t button = 0;
+};
 
 // Redirects console I/O (used by the GUI). getChar returns EOF (-1) at end of
 // input and may throw SimException to abort the program.
@@ -23,6 +31,17 @@ struct IoHooks {
   std::function<void(char)> mmioDisplay;
   // Digital Lab Sim: the hex keypad key held down (0-15), or -1.
   std::function<int()> labKey;
+  // Bitmap Display: queued mouse click events (0xffff0020-0xffff002c).
+  //   0xffff0020: ready (bit 0 = 1 when queued); writing 0 consumes the front click
+  //   0xffff0024: unit X, 0xffff0028: unit Y, 0xffff002c: button (1=left, 2=right, 3=middle)
+  std::function<bool()> bitmapClickReady;
+  std::function<bool(BitmapClick&)> bitmapClickPeek;
+  std::function<bool(BitmapClick&)> bitmapClickPop;
+  // Camera tool: frames from the webcam (or an image), 0x00RRGGBB words row by row.
+  //   cameraInfo: size of the latest frame, whether the camera is streaming, and its number.
+  //   cameraTake: the latest frame if its number is above `after` (copied out).
+  std::function<uint64_t(uint32_t& w, uint32_t& h, bool& live)> cameraInfo;
+  std::function<bool(uint64_t after, std::vector<uint32_t>& px, uint32_t& w, uint32_t& h, uint64_t& seq)> cameraTake;
 };
 
 // java.util.Random, so seeded MARS programs produce the same numbers.
@@ -68,4 +87,8 @@ class Syscalls {
   std::map<int, JavaRandom> rngs_;
   IoHooks* hooks_ = nullptr;
   uint32_t lastMmioKey_ = 0;
+  BitmapClick lastBitmapClick_{};
+  uint32_t camAddr_ = 0x10010000;  // where frames are delivered (0xffff003c)
+  uint64_t camSeq_ = 0;            // number of the last frame delivered
+  std::vector<uint32_t> camBuf_;
 };
