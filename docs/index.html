@@ -73,6 +73,14 @@ td.yes { color: var(--green); }
 td.no { color: #f87171; }
 td:first-child { color: var(--muted); }
 .note { color: var(--muted); font-size: 14px; margin-top: 12px; }
+.bench-h { font-size: 22px; margin: 44px 0 8px; }
+.bench-isa { font-size: 17px; margin: 28px 0 10px; }
+.bench-isa span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
+table.bench td span { display: block; color: var(--muted); font-size: 13px; }
+table.bench td:first-child { color: var(--text); }
+table.bench .r { text-align: right; white-space: nowrap; }
+table.bench td.x { color: var(--green); font-weight: 700; }
+.table-scroll { overflow-x: auto; }
 
 ol.steps { padding-left: 22px; margin: 0; }
 ol.steps li { margin-bottom: 10px; }
@@ -160,6 +168,53 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     </div>
     <p class="note">The Titan figure was measured on a loop of loads, stores, ALU operations and branches
       (359 million instructions in 0.9 s). The MARS figure is a typical rate, not measured on the same machine.</p>
+
+    <h3 id="benchmarks" class="bench-h">Benchmarks</h3>
+    <p class="sub">The same programs, run on Titan and on Specy's JavaScript simulators for each instruction set
+      they share. Both sides printed the same results wherever both finished.</p>
+    <h4 class="bench-isa">MIPS <span>vs. <a href="https://github.com/specy/mars">@specy/mips</a> 4.3.0, MARS's own Java code compiled to JavaScript</span></h4>
+    <div class="table-scroll"><table class="bench">
+      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/mips</th><th class="r">Titan is</th></tr>
+      <tr><td><b>Integer loop</b><span>ALU operations and a branch</span></td><td class="r">100.0M</td>
+        <td class="r yes">0.085 s<span>1,180M/s</span></td><td class="r">6.17 s<span>16.2M/s</span></td><td class="r x">73&times; faster</td></tr>
+      <tr><td><b>Sieve</b><span>byte loads and stores over 2 MB, 5 times</span></td><td class="r">221.2M</td>
+        <td class="r yes">0.218 s<span>1,015M/s</span></td><td class="r">14.59 s<span>15.2M/s</span></td><td class="r x">67&times; faster</td></tr>
+      <tr><td><b>Recursive fib(30)</b><span>calls and stack traffic</span></td><td class="r">26.9M</td>
+        <td class="r yes">0.029 s<span>915M/s</span></td><td class="r">2.72 s<span>9.9M/s</span></td><td class="r x">92&times; faster</td></tr>
+      <tr><td><b>Floating point</b><span>double-precision integration of &pi;</span></td><td class="r">70.0M</td>
+        <td class="r yes">0.092 s<span>765M/s</span></td><td class="r">9.62 s<span>7.3M/s</span></td><td class="r x">105&times; faster</td></tr>
+    </table></div>
+
+    <h4 class="bench-isa">RISC-V <span>vs. <a href="https://github.com/specy/rars">@specy/risc-v</a> 4.3.0, RARS compiled to JavaScript; one source file runs on both</span></h4>
+    <div class="table-scroll"><table class="bench">
+      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/risc-v</th><th class="r">Titan is</th></tr>
+      <tr><td><b>Integer loop</b></td><td class="r">100.0M</td>
+        <td class="r yes">0.065 s<span>1,540M/s</span></td><td class="r">6.05 s<span>16.5M/s</span></td><td class="r x">93&times; faster</td></tr>
+      <tr><td><b>Sieve</b></td><td class="r">199.5M</td>
+        <td class="r yes">0.645 s<span>309M/s</span></td><td class="r">11.36 s<span>17.6M/s</span></td><td class="r x">18&times; faster</td></tr>
+      <tr><td><b>Recursive fib(30)</b></td><td class="r">25.6M</td>
+        <td class="r yes">0.114 s<span>224M/s</span></td><td class="r">2.81 s<span>9.1M/s</span></td><td class="r x">25&times; faster</td></tr>
+    </table></div>
+
+    <h4 class="bench-isa">x86 <span>vs. <a href="https://github.com/specy/x86-js">@specy/x86</a> 7.0.0, the blink x86-64 emulator compiled to WebAssembly</span></h4>
+    <div class="table-scroll"><table class="bench">
+      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/x86</th><th class="r">Titan is</th></tr>
+      <tr><td><b>Integer loop</b></td><td class="r">140.0M</td>
+        <td class="r yes">0.075 s<span>1,870M/s</span></td><td class="r">&asymp;2.3 s<span>60M/s, stopped at 100M</span></td><td class="r x">~31&times; faster</td></tr>
+      <tr><td><b>Sieve</b></td><td class="r">177.8M</td>
+        <td class="r yes">0.590 s<span>301M/s</span></td><td class="r">&asymp;3 s<span>~59M/s, stopped in pass 3</span></td><td class="r x">~5&times; faster</td></tr>
+      <tr><td><b>Recursive fib(30)</b></td><td class="r">20.2M</td>
+        <td class="r yes">0.136 s<span>148M/s</span></td><td class="r">0.369 s<span>55M/s</span></td><td class="r x">2.7&times; faster</td></tr>
+    </table></div>
+
+    <p class="note">Measured on an Apple M5. Titan command line (<code>titan nc sm stats</code>), median of three runs for MIPS
+      and five for RISC-V and x86. MIPS runs the same speed with <code>nofuse</code>, so its numbers come from the plain
+      interpreter; RISC-V and x86 run on Unicorn, counted a translated block at a time. Specy's packages ran once per
+      program in Chromium's V8, MIPS and RISC-V with their undo history off, their fastest mode (with undo on, @specy/mips
+      ran at 8&ndash;11M/s). @specy/x86 stops a program after about 1.7 s of CPU time, so its loop and sieve rates are
+      measured up to that point and their totals estimated. Titan's x86 target is 32-bit and @specy/x86 is x86-64: the
+      programs use the same 32-bit instructions on both. The programs and both harnesses are in
+      <a class="repo-path" data-path="bench" href="#">bench/</a>.</p>
   </section>
 
   <section id="features">
@@ -307,6 +362,7 @@ make install    <span class="c"># copy it to /Applications</span></pre>
   var dl = base + "/releases/latest/download/";
   function set(sel, href) { document.querySelectorAll(sel).forEach(function (a) { a.href = href; }); }
   set(".repo-link", base);
+  document.querySelectorAll(".repo-path").forEach(function (a) { a.href = base + "/tree/main/" + a.dataset.path; });
   set(".dl-app", dl + "Titan-macOS.zip");
   set(".dl-cli-file", dl + "titan");
   set(".dl-win", dl + "titan-windows.zip");
