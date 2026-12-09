@@ -151,26 +151,6 @@ The page is embedded in the binary, so there is nothing else to install. **File 
 Folder…** (or Open File…) switches to another folder; files are read and saved only inside
 the open folder. The server answers only its own page: requests from other websites are refused.
 
-### A neural network in MIPS: person detection
-
-`examples/person_detect.asm` runs TensorFlow Lite Micro's
-[person-detection model](https://github.com/tensorflow/tflite-micro/tree/main/tensorflow/lite/micro/examples/person_detection)
-(an int8 MobileNet V1 0.25 with 96 x 96 grayscale input, 29 layers, 7.2 million multiply-adds
-per picture, Apache 2.0) in plain MIPS integer instructions. It uses the same fixed-point
-arithmetic as TensorFlow Lite's reference kernels, so its outputs match TensorFlow Lite bit for bit.
-One picture takes about 122 million instructions: roughly 0.12 s in Titan at full speed.
-
-- **Live:** open `person_detect.asm`, untick *backstep*, open **Tools ▸ Camera** (96 x 96)
-  and optionally the Bitmap Display (unit 4 x 4, display 384 x 384, base `0x10010000`), then
-  Run. It prints `PERSON detected` / `no person` with a score, and draws the score as a bar.
-- **One picture:** `./build/titan nc person_detect.asm pa image.raw` (96 x 96 grayscale bytes)
-  prints the two logits and the person score.
-
-The weights come from `examples/person_detect.bin`, made by
-`tools/export_person_detect.py` (needs `pip install numpy tflite`), which also holds a NumPy
-reference of the integer inference. `make test` checks the MIPS logits for TensorFlow Lite
-Micro's two test pictures (`tests/person_detect/`) against TensorFlow Lite's.
-
 ## Coding agents (AI Chat and MCP)
 
 ### AI Chat in the IDE
