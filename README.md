@@ -10,7 +10,7 @@ command-line tool.
 [mips-windows.zip](https://github.com/daceCS/PowerMIPS/releases/latest/download/mips-windows.zip)
 (Windows 10 and 11, 64-bit)
 
-![The MIPS IDE](docs/screenshot.png)
+![The MIPS IDE with the Claude Code chat open beside the editor, registers and program output](docs/screenshot.png)
 
 ## The app
 
