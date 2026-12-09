@@ -73,6 +73,12 @@ td.yes { color: var(--green); }
 td.no { color: #f87171; }
 td:first-child { color: var(--muted); }
 .note { color: var(--muted); font-size: 14px; margin-top: 12px; }
+.bench-h { font-size: 22px; margin: 44px 0 8px; }
+table.bench td span { display: block; color: var(--muted); font-size: 13px; }
+table.bench td:first-child { color: var(--text); }
+table.bench .r { text-align: right; white-space: nowrap; }
+table.bench td.x { color: var(--green); font-weight: 700; }
+.table-scroll { overflow-x: auto; }
 
 ol.steps { padding-left: 22px; margin: 0; }
 ol.steps li { margin-bottom: 10px; }
@@ -160,6 +166,25 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     </div>
     <p class="note">The Titan figure was measured on a loop of loads, stores, ALU operations and branches
       (359 million instructions in 0.9 s). The MARS figure is a typical rate, not measured on the same machine.</p>
+
+    <h3 id="benchmarks" class="bench-h">Benchmarks</h3>
+    <p class="sub">Four programs, run on Titan and on <a href="https://github.com/specy/mars">@specy/mips</a>,
+      which is MARS's own Java code compiled to JavaScript. Both printed the same results on every program.</p>
+    <div class="table-scroll"><table class="bench">
+      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/mips</th><th class="r">Titan is</th></tr>
+      <tr><td><b>Integer loop</b><span>ALU operations and a branch</span></td><td class="r">100.0M</td>
+        <td class="r yes">0.085 s<span>1,180M/s</span></td><td class="r">6.17 s<span>16.2M/s</span></td><td class="r x">73&times; faster</td></tr>
+      <tr><td><b>Sieve</b><span>byte loads and stores over 2 MB, 5 times</span></td><td class="r">221.2M</td>
+        <td class="r yes">0.218 s<span>1,015M/s</span></td><td class="r">14.59 s<span>15.2M/s</span></td><td class="r x">67&times; faster</td></tr>
+      <tr><td><b>Recursive fib(30)</b><span>calls and stack traffic</span></td><td class="r">26.9M</td>
+        <td class="r yes">0.029 s<span>915M/s</span></td><td class="r">2.72 s<span>9.9M/s</span></td><td class="r x">92&times; faster</td></tr>
+      <tr><td><b>Floating point</b><span>double-precision integration of &pi;</span></td><td class="r">70.0M</td>
+        <td class="r yes">0.092 s<span>765M/s</span></td><td class="r">9.62 s<span>7.3M/s</span></td><td class="r x">105&times; faster</td></tr>
+    </table></div>
+    <p class="note">Measured on an Apple M5. Titan command line (<code>titan nc sm stats</code>), median of three runs;
+      the same speed with <code>nofuse</code>, so these numbers come from the plain interpreter. @specy/mips 4.3.0 ran once
+      per program in Chromium's V8 with its undo history off, its fastest mode; with undo on it ran at 8&ndash;11M/s.
+      The programs and both harnesses are in <a class="repo-path" data-path="bench" href="#">bench/</a>.</p>
   </section>
 
   <section id="features">
@@ -307,6 +332,7 @@ make install    <span class="c"># copy it to /Applications</span></pre>
   var dl = base + "/releases/latest/download/";
   function set(sel, href) { document.querySelectorAll(sel).forEach(function (a) { a.href = href; }); }
   set(".repo-link", base);
+  document.querySelectorAll(".repo-path").forEach(function (a) { a.href = base + "/tree/main/" + a.dataset.path; });
   set(".dl-app", dl + "Titan-macOS.zip");
   set(".dl-cli-file", dl + "titan");
   set(".dl-win", dl + "titan-windows.zip");
