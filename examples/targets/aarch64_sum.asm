@@ -1,4 +1,5 @@
-// AArch64, Raspberry Pi 4: sum 1..10 and print it.   target: aarch64
+// AArch64, no hardware limits: sum 1..10 and print it.   target: aarch64
+// For the Raspberry Pi 4 (Cortex-A72, 64 MB), use   target: pi4
 // Services (svc #0): number in x8, argument in x0:
 //   1 print int, 4 print string, 5 read int, 10 exit, 11 print char, 17 exit(code)
 .text

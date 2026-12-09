@@ -1038,7 +1038,8 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     js << "{\"default\":" << jsonStr(kDefaultTarget) << ",\"current\":" << jsonStr(s.targetId()) << ",\"targets\":[";
     bool first = true;
     for (const auto& t : listTargets()) {
-      js << (first ? "" : ",") << "{\"id\":" << jsonStr(t.id) << ",\"name\":" << jsonStr(t.name)
+      js << (first ? "" : ",") << "{\"id\":" << jsonStr(t.id) << ",\"kind\":" << jsonStr(targetKindName(t.kind))
+         << ",\"name\":" << jsonStr(t.name)
          << ",\"isa\":" << jsonStr(t.isa) << ",\"board\":" << jsonStr(t.board.name)
          << ",\"description\":" << jsonStr(t.board.description) << ",\"clockHz\":" << t.board.clockHz << ",\"regions\":[";
       for (size_t i = 0; i < t.board.regions.size(); i++) {

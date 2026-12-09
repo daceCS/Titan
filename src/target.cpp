@@ -12,9 +12,19 @@ std::vector<TargetInfo> listTargets() {
   std::vector<TargetInfo> v;
   v.push_back(MipsTarget().info());
 #ifdef TITAN_UNICORN
-  for (auto& t : unicornTargetInfos()) v.push_back(t);
+  for (TargetKind k : {TargetKind::Board, TargetKind::Isa})
+    for (auto& t : unicornTargetInfos())
+      if (t.kind == k) v.push_back(t);
 #endif
   return v;
+}
+
+const char* targetKindName(TargetKind k) {
+  switch (k) {
+    case TargetKind::Board: return "board";
+    case TargetKind::Isa: return "isa";
+    default: return "mips";
+  }
 }
 
 std::unique_ptr<Target> makeTarget(const std::string& id) {

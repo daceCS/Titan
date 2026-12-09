@@ -214,7 +214,16 @@ int main(int argc, char** argv) {
     }
     if (a == "h" || a == "help") { usage(); return 0; }
     if (a == "list-targets") {
-      for (const auto& t : listTargets()) printf("%s\t%s\t%s\n", t.id.c_str(), t.name.c_str(), t.board.name.c_str());
+      // One target per line (id, name, board), under a '#' heading for each kind.
+      const char* heading[] = {"# MIPS (MARS)", "# Boards: a real chip's memory and instruction set, enforced",
+                               "# Instruction sets: no hardware limits"};
+      int shown = -1;
+      for (const auto& t : listTargets()) {
+        int k = static_cast<int>(t.kind);
+        if (k != shown) printf("%s%s\n", shown < 0 ? "" : "\n", heading[k]);
+        shown = k;
+        printf("%s\t%s\t%s\n", t.id.c_str(), t.name.c_str(), t.board.name.c_str());
+      }
       return 0;
     }
     if (a == "target") {
@@ -354,6 +363,14 @@ int main(int argc, char** argv) {
     double secs = std::chrono::duration<double>(t1 - t0).count();
     fprintf(stderr, "[stats] %llu instructions in %.3f s = %.1f MIPS\n",
             static_cast<unsigned long long>(tgt->steps()), secs, secs > 0 ? tgt->steps() / secs / 1e6 : 0.0);
+    const TargetInfo& ti = tgt->info();
+    if (ti.kind == TargetKind::Board && ti.board.clockHz) {  // at one instruction per clock cycle
+      double t = static_cast<double>(tgt->steps()) / ti.board.clockHz;
+      const char* unit = t >= 1 ? "s" : t >= 1e-3 ? "ms" : "us";
+      double shown = t >= 1 ? t : t >= 1e-3 ? t * 1e3 : t * 1e6;
+      fprintf(stderr, "[stats] on the %s at %g MHz: about %.3g %s (one instruction per cycle)\n", ti.board.name.c_str(),
+              ti.board.clockHz / 1e6, shown, unit);
+    }
   }
   return rc;
 }

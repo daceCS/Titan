@@ -267,7 +267,7 @@ reimplementation of its behaviour and does not contain MARS code.
 
 ## Other machines: ARM, RISC-V, x86
 
-Besides MIPS, Titan can simulate boards built on other instruction sets. They are built on
+Besides MIPS, Titan can simulate other instruction sets, alone or as real boards. They are built on
 [Unicorn](https://www.unicorn-engine.org) (CPU emulation), [Keystone](https://www.keystone-engine.org)
 (assembling) and [Capstone](https://www.capstone-engine.org) (disassembling); RISC-V has its own
 assembler because Keystone has none. Install the libraries first, then `make`:
@@ -279,33 +279,60 @@ make
 
 Without them Titan still builds, with the MIPS target only (`make NO_UNICORN=1` forces that).
 
-| target id | machine | ISA |
+There are two kinds of target besides MIPS.
+
+**Boards** model a real chip, and Titan enforces its limits:
+
+- **Memory:** only the chip's memory exists. A program whose code or data does not fit is refused
+  when it is assembled. At run time, a store to flash, a jump into memory that cannot execute
+  code, or a stray pointer stops the program with a message.
+- **Instruction set:** an instruction the chip's CPU does not have is refused when assembled, with
+  its line number; for example `movw` on the Pico's Cortex-M0+, or floating point on the Cortex-M3.
+  Code that reaches one any other way (in `.word` data, say) is stopped when it runs.
+- **Clock:** `stats` also gives how long the run would take on the board at one instruction per cycle.
+
+| target id | board | CPU | memory |
+|---|---|---|---|
+| `stm32f1` | STM32F103 (Blue Pill class), 72 MHz | Cortex-M3: Thumb-2, no DSP or FPU | 256 KB flash (read-only), 64 KB SRAM |
+| `rp2040` | Raspberry Pi Pico, 125 MHz | Cortex-M0+: ARMv6-M Thumb | 2 MB flash (read-only), 264 KB SRAM |
+| `pi-zero` | Raspberry Pi Zero, bare metal, 1 GHz | ARM1176: ARMv6 + VFPv2 | 16 MB RAM, kernel at 0x8000 |
+| `pi4` | Raspberry Pi 4, bare metal, 1.5 GHz | Cortex-A72: ARMv8.0-A, no crypto | 64 MB RAM, kernel at 0x80000 |
+| `esp32c3` | ESP32-C3, 160 MHz | RV32IMC | 8 MB instruction bus (read-only), 384 KB data RAM (no execute) |
+
+On the Cortex-M boards, the Private Peripheral Bus (NVIC, SysTick, the System Control Block) at
+0xE0000000 is plain memory: it keeps what is written there without acting on it.
+
+**Instruction sets** have no board and no hardware limits: 1 GiB of memory that can be read,
+written and executed, and the most capable CPU model the emulator has.
+
+| target id | instruction set | memory starts at |
 |---|---|---|
-| `mips` | MARS memory map (default) | MIPS32 |
-| `thumb` | generic Cortex-M3 MCU: 256 KB flash, 64 KB SRAM, 72 MHz | ARM Thumb-2 |
-| `rp2040` | Raspberry Pi Pico: 2 MB flash, 264 KB SRAM, 125 MHz | ARM Thumb (Cortex-M0+) |
-| `arm` | Raspberry Pi Zero, bare metal (kernel at 0x8000) | ARM 32-bit (ARM1176) |
-| `aarch64` | Raspberry Pi 4, bare metal (kernel at 0x80000) | AArch64 (Cortex-A72) |
-| `rv32` | RISC-V virt-like, 16 MB RAM | RV32IM |
-| `esp32c3` | ESP32-C3: instruction bus 0x42000000, 384 KB DRAM, 160 MHz | RV32IM |
-| `x86` | flat 32-bit PC | IA-32 |
+| `thumb` | ARM Thumb-2, M-profile (Cortex-M33: DSP, FPU) | 0x0 (code at 0x08000000) |
+| `arm` | ARM 32-bit A32 (VFP, NEON) | 0x0 (code at 0x8000) |
+| `aarch64` | AArch64 A64 (32-bit addresses) | 0x0 (code at 0x80000) |
+| `x86` | x86 32-bit, flat | 0x0 (code at 0x08048000) |
+| `rv32` | RISC-V RV32IM | 0x80000000 |
+
+`mips` (the default) is MARS's machine.
 
 Choose the machine with a `target: id` comment in the first lines of the file (the IDE and
-`titan` both read it), with the Target menu in the IDE, or with `titan target rp2040 file.asm`.
-`titan list-targets` prints the list. Examples are in `examples/targets/`.
+`titan` both read it), with the Target menu in the IDE (grouped into boards and instruction sets),
+or with `titan target rp2040 file.asm`. `titan list-targets` prints the list. Examples are in
+`examples/targets/`.
 
-Flash is read-only and unmapped addresses fault, so a store to flash or a stray pointer stops
-the program with a message, as on the real chip. Every target provides the same services through
+Every target provides the same services through
 its system-call instruction (`svc #0`, `ecall` or `int 0x80`), with the number in `r7`, `x8`,
 `a7` or `eax` and the argument in `r0`, `x0`, `a0` or `ebx`: 1 print int, 4 print string,
 5 read int, 10 exit, 11 print char, 12 read char, 17 exit with code.
 
 Things to know:
 
+- The instruction sets are as wide as Keystone, the assembler, allows: it has no `sdiv`/`udiv`
+  for 32-bit ARM and no atomics (LSE) or crypto for AArch64, even on the no-limits targets.
 - Decimal numbers mean decimal (Keystone alone would read `#10` as hex; Titan rewrites them).
 - `ldr rd, =value` works on ARM and Thumb: values go into a pool after the code, or at `.ltorg`.
-- Not there yet: peripherals (GPIO, UART, timers), cycle-accurate timing (the clock is shown but not
-  modelled), backstepping and the Tools menu (MIPS only), AVR, and syntax highlighting for
+- Not there yet: peripherals (GPIO, UART, timers), cycle-accurate timing (the board's clock gives an
+  estimate, not a cycle count), backstepping and the Tools menu (MIPS only), AVR, and syntax highlighting for
   non-MIPS assembly.
 
 ## License

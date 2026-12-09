@@ -25,8 +25,8 @@ struct RegInfo {
   std::string group;  // "general", "special", "float", ...
 };
 
-// A range of the address space. Not enforced yet; board profiles will use it to
-// fault on stray accesses and to draw the memory map.
+// A range of the address space. Only these ranges exist: any other access faults, as does
+// a write to a read-only range or an instruction fetch from a non-executable one.
 struct MemRegion {
   std::string name;  // "RAM", "Flash", "GPIO"
   uint32_t base, size;
@@ -39,8 +39,18 @@ struct Board {
   std::vector<MemRegion> regions;
 };
 
+// What a target models:
+//  - Mips:  MARS's machine (its memory map and syscalls).
+//  - Board: a real chip or board. Its memory (sizes, read-only flash, no-execute RAM) and its
+//           CPU's instruction set are enforced: a program that does not fit, or uses an
+//           instruction the chip lacks, is refused when assembled and stopped when run.
+//  - Isa:   the instruction set alone, without a board's limits: 1 GiB of memory that can be
+//           read, written and executed, and every instruction the emulator supports.
+enum class TargetKind { Mips, Board, Isa };
+
 struct TargetInfo {
-  std::string id;    // "mips", later "rv32", "thumb"
+  std::string id;    // "mips", "rp2040", "rv32"
+  TargetKind kind = TargetKind::Mips;
   std::string name;  // "MIPS32 (MARS-compatible)"
   std::string isa;
   bool littleEndian = true;
@@ -95,7 +105,8 @@ class Target {
 };
 
 // Registry. Targets register themselves in target.cpp.
-std::vector<TargetInfo> listTargets();
+std::vector<TargetInfo> listTargets();  // MIPS, then the boards, then the instruction sets
+const char* targetKindName(TargetKind k);  // "mips", "board", "isa"
 std::unique_ptr<Target> makeTarget(const std::string& id);  // nullptr if unknown
 constexpr const char* kDefaultTarget = "mips";
 // A `target: <id>` comment in the first lines of a source file selects its machine.
