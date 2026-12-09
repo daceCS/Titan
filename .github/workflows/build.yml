@@ -35,6 +35,10 @@ jobs:
       - name: Fused vs unfused equivalence
         run: ./tests/fuse/check.sh
 
+      - name: "TEMPORARY: repeat the tracer check to catch an intermittent failure"
+        continue-on-error: true
+        run: make build/trace_test && for i in $(seq 1 12); do echo "=== round $i"; ./tests/trace_check.sh || true; done
+
       - name: Backstepping and tools tracer
         run: make build/trace_test && ./tests/trace_check.sh
 
@@ -68,7 +72,10 @@ jobs:
           ./build/titan.exe gui 8790 examples/hello.asm --no-open &
           for i in $(seq 1 50); do curl -sf http://127.0.0.1:8790/api/config && break; sleep 0.2; done
           echo
-          curl -sf http://127.0.0.1:8790/ | grep -q '<title>Titan</title>'
+          # Saved to a file first: grep -q stops reading at the match, and curl, still
+          # writing the rest of the page into the closed pipe, would fail (exit 23).
+          curl -sf http://127.0.0.1:8790/ -o /tmp/page.html
+          grep -q '<title>Titan</title>' /tmp/page.html
           curl -sf -X POST --data-binary @examples/hello.asm 'http://127.0.0.1:8790/api/assemble?path=hello.asm&sm=1' | tee /tmp/asm.json
           grep -q '"ok":true' /tmp/asm.json
           curl -sf -X POST 'http://127.0.0.1:8790/api/run?speed=0'
