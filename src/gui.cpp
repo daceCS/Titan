@@ -639,7 +639,7 @@ class Session {
 // ---------------------------------------------------------------- HTTP
 
 struct Request {
-  std::string method, path, body;
+  std::string method, path, body, host, origin;
   std::map<std::string, std::string> query;
   std::string q(const std::string& k, const std::string& def = "") const {
     auto it = query.find(k);
@@ -674,6 +674,14 @@ bool readRequest(sock_t fd, Request& req) {
     std::string lower = line;
     for (auto& ch : lower) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
     if (lower.rfind("content-length:", 0) == 0) contentLength = strtoul(line.c_str() + 15, nullptr, 10);
+    auto value = [&](size_t n) {
+      std::string v = line.substr(n);
+      while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(0, 1);
+      while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
+      return v;
+    };
+    if (lower.rfind("host:", 0) == 0) req.host = value(5);
+    if (lower.rfind("origin:", 0) == 0) req.origin = value(7);
   }
   if (contentLength > (64u << 20)) return false;
   req.body = data.substr(headerEnd + 4);
@@ -715,17 +723,102 @@ Response err(int code, const std::string& msg) {
   return Response{code, "application/json", "{\"error\":" + jsonStr(msg) + "}"};
 }
 
+// The API answers only the IDE's own page: the Host must be a loopback name
+// (this stops DNS rebinding) and a cross-site Origin is refused, so other web
+// pages cannot browse folders or write files through it.
+bool trustedRequest(const Request& req) {
+  std::string h = req.host;
+  size_t colon = h.rfind(':');
+  if (colon != std::string::npos && h.find(']') == std::string::npos) h = h.substr(0, colon);
+  else if (h.size() > 1 && h[0] == '[') h = h.substr(0, h.find(']') + 1);
+  if (h != "127.0.0.1" && h != "localhost" && h != "[::1]") return false;
+  return req.origin.empty() || req.origin == "http://" + req.host;
+}
+
+std::string pathUtf8(const std::filesystem::path& p) {
+  auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+std::filesystem::path pathFromUtf8(const std::string& s) {
+#if defined(__cpp_char8_t)
+  return std::filesystem::path(std::u8string(s.begin(), s.end()));
+#else
+  return std::filesystem::u8path(s);
+#endif
+}
+
+// Lists one folder for the Open dialog: sub-folders and .asm/.s files.
+Response browse(const std::string& dirArg) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::path dir = dirArg.empty() ? fs::current_path(ec) : pathFromUtf8(dirArg);
+  dir = fs::absolute(dir, ec);
+  if (ec || !fs::is_directory(dir, ec)) return err(404, "not a folder: " + dirArg);
+  dir = fs::weakly_canonical(dir, ec);
+  struct Entry { std::string name; bool isDir; };
+  std::vector<Entry> entries;
+  fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+  if (ec) return err(403, "cannot read " + pathUtf8(dir) + ": " + ec.message());
+  for (; it != end; it.increment(ec)) {
+    if (ec) break;
+    std::string name = pathUtf8(it->path().filename());
+    if (name.empty() || name[0] == '.') continue;
+    std::error_code e2;
+    if (it->is_directory(e2)) entries.push_back({name, true});
+    else if (it->is_regular_file(e2) && isAsm(name)) entries.push_back({name, false});
+  }
+  std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+    if (a.isDir != b.isDir) return a.isDir;
+    std::string x = a.name, y = b.name;
+    for (auto& c : x) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    for (auto& c : y) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    return x < y;
+  });
+  const char* homeEnv = getenv("HOME");
+#ifdef _WIN32
+  if (!homeEnv) homeEnv = getenv("USERPROFILE");
+#endif
+  fs::path parent = dir.parent_path();
+  std::ostringstream js;
+  js << "{\"path\":" << jsonStr(pathUtf8(dir))
+     << ",\"parent\":" << jsonStr(parent == dir ? "" : pathUtf8(parent))
+     << ",\"home\":" << jsonStr(homeEnv ? homeEnv : "")
+     << ",\"sep\":" << jsonStr(std::string(1, static_cast<char>(fs::path::preferred_separator)))
+     << ",\"entries\":[";
+  for (size_t i = 0; i < entries.size(); i++)
+    js << (i ? "," : "") << "{\"name\":" << jsonStr(entries[i].name) << ",\"dir\":" << (entries[i].isDir ? "true" : "false") << "}";
+  js << "]}";
+  return Response{200, "application/json", js.str()};
+}
+
 Response handle(Session& s, const Request& req, const std::string& initialFile) {
   const std::string& p = req.path;
+  if (p.rfind("/api/", 0) == 0 && !trustedRequest(req)) return err(403, "forbidden");
   if (p == "/" || p == "/index.html")
     return Response{200, "text/html; charset=utf-8",
                     std::string(reinterpret_cast<const char*>(index_html), index_html_len)};
   if (p == "/api/config") {
     std::ostringstream js;
     std::error_code ec;
-    std::string folder = std::filesystem::current_path(ec).filename().string();
-    js << "{\"initial\":" << jsonStr(initialFile) << ",\"folder\":" << jsonStr(ec ? "" : folder) << "}";
+    auto cwd = std::filesystem::current_path(ec);
+    // The starting file is offered only while it exists in the current folder
+    // (after Open Folder it usually does not).
+    std::error_code fe;
+    std::string initial = !initialFile.empty() && std::filesystem::is_regular_file(initialFile, fe) ? initialFile : "";
+    js << "{\"initial\":" << jsonStr(initial) << ",\"folder\":" << jsonStr(ec ? "" : pathUtf8(cwd.filename()))
+       << ",\"cwd\":" << jsonStr(ec ? "" : pathUtf8(cwd)) << "}";
     return Response{200, "application/json", js.str()};
+  }
+  if (p == "/api/browse") return browse(req.q("dir"));
+  if (p == "/api/openfolder" && req.method == "POST") {
+    std::error_code ec;
+    auto dir = std::filesystem::absolute(pathFromUtf8(req.q("path")), ec);
+    if (ec || req.q("path").empty() || !std::filesystem::is_directory(dir, ec)) return err(404, "not a folder: " + req.q("path"));
+    std::filesystem::current_path(dir, ec);
+    if (ec) return err(403, "cannot open " + req.q("path") + ": " + ec.message());
+    auto cwd = std::filesystem::current_path(ec);
+    return Response{200, "application/json",
+                    "{\"folder\":" + jsonStr(pathUtf8(cwd.filename())) + ",\"cwd\":" + jsonStr(pathUtf8(cwd)) + "}"};
   }
   if (p == "/api/files") {
     std::vector<std::string> files;

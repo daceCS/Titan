@@ -93,8 +93,8 @@ footer svg { width: 14px; height: 14px; fill: currentColor; }
 #metrics:empty { display: none; }
 
 /* workbench layout */
-main { display: grid; grid-template-columns: 48px var(--sbw) 1fr 320px; grid-template-rows: 1fr 220px; min-height: 0; }
-body.no-explorer main { grid-template-columns: 48px 0 1fr 320px; }
+main { display: grid; grid-template-columns: 48px var(--sbw) minmax(0, 1fr) var(--regw); grid-template-rows: minmax(0, 1fr) var(--panelh); min-height: 0; }
+body.no-explorer main { grid-template-columns: 48px 0 minmax(0, 1fr) var(--regw); }
 .activity { grid-row: 1 / span 2; grid-column: 1; background: var(--activity); display: flex; flex-direction: column; align-items: center; }
 .activity button { width: 48px; height: 48px; padding: 0; background: none; border: 0; border-left: 2px solid transparent; border-radius: 0; color: var(--activity-fg); display: grid; place-items: center; }
 .activity button:hover:not(:disabled) { background: none; color: var(--activity-active); }
@@ -105,12 +105,13 @@ body.no-explorer main { grid-template-columns: 48px 0 1fr 320px; }
 #regs { grid-row: 1 / span 2; grid-column: 4; background: var(--sidebar); border-left: 1px solid var(--border); }
 #bottom { grid-row: 2; grid-column: 3; border-top: 1px solid var(--border); }
 @media (max-width: 1050px) {
-  main { grid-template-columns: 48px min(var(--sbw), 220px) 1fr; grid-template-rows: minmax(380px, 1fr) 200px 260px; }
+  main { grid-template-columns: 48px min(var(--sbw), 220px) 1fr; grid-template-rows: minmax(380px, 1fr) var(--panelh) 260px; }
+  #sashRegs { display: none; }
   body.no-explorer main { grid-template-columns: 48px 0 1fr; }
   .activity { grid-row: 1 / span 3; } #explorer { grid-row: 1 / span 3; }
   #left { grid-row: 1; grid-column: 3; } #bottom { grid-row: 2; grid-column: 3; } #regs { grid-row: 3; grid-column: 3; border-left: 0; border-top: 1px solid var(--border); }
   #args { width: 200px; }
-  .exec { grid-template-rows: 1fr 190px; }
+  .exec { grid-template-rows: minmax(0, 1fr) var(--datah, 190px); }
 }
 
 /* editor tabs */
@@ -148,7 +149,7 @@ body.no-explorer main { grid-template-columns: 48px 0 1fr 320px; }
 .t-s { color: var(--str); } .t-c { color: var(--cmt); font-style: italic; } .t-d { color: var(--dir); } .t-l { color: var(--lbl); }
 
 /* execute */
-.exec { display: grid; grid-template-rows: 1fr 230px; flex: 1; min-height: 0; }
+.exec { display: grid; grid-template-rows: minmax(0, 1fr) var(--datah, 230px); flex: 1; min-height: 0; }
 .scroll { overflow: auto; min-height: 0; }
 table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; }
 th { position: sticky; top: 0; background: var(--panel); color: var(--heading); text-align: left; font-weight: 600; padding: 4px 8px;
@@ -233,7 +234,7 @@ tr.hitrow td { background: var(--hit); } tr.missrow td { background: var(--miss)
 .legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; border: 1px solid var(--border); }
 
 /* explorer side bar */
-main { --sbw: 240px; }
+main { --sbw: 240px; --regw: 320px; --panelh: 220px; }
 #explorer { grid-row: 1 / span 2; grid-column: 2; position: relative; background: var(--sidebar); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-width: 0; min-height: 0; user-select: none; }
 body.no-explorer #explorer { display: none; }
@@ -265,14 +266,51 @@ body.no-explorer #explorer { display: none; }
 .xrow input.bad { border-color: #be1100; }
 .xerr { margin: 0 8px 0 40px; padding: 4px 6px; font-size: 12px; background: var(--xerr-bg); border: 1px solid #be1100; color: var(--text); white-space: normal; }
 .xempty { padding: 10px 20px; color: var(--muted); font-size: 12px; white-space: normal; user-select: text; }
-.sash { position: absolute; top: 0; bottom: 0; right: -3px; width: 5px; cursor: ew-resize; z-index: 20; }
+
+/* File menu, Open dialog and resizable panels */
+.menu .mi { display: flex; align-items: center; gap: 24px; }
+.menu .mi .kb { margin-left: auto; color: var(--muted); font-size: 12px; }
+.menu button:hover .kb { color: rgba(255, 255, 255, .85); }
+.menu .msep { height: 1px; background: var(--menu-border); margin: 4px 0; }
+.menu .mhead { padding: 4px 12px 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+.menu .recent small { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.qp { position: fixed; inset: 0; z-index: 2000; display: flex; justify-content: center; align-items: flex-start; padding-top: 60px; background: rgba(0, 0, 0, .25); }
+.qp.hidden { display: none; }
+.qpbox { width: min(640px, calc(100vw - 40px)); max-height: calc(100vh - 120px); display: flex; flex-direction: column; background: var(--menu-bg);
+  border: 1px solid var(--menu-border); border-radius: 6px; box-shadow: 0 0 8px 2px var(--shadow); overflow: hidden; }
+.qphead { display: flex; align-items: center; gap: 6px; padding: 6px 6px 0 10px; font-size: 12px; color: var(--muted); }
+.qphead b { flex: 1; font-weight: 600; color: var(--text); }
+.qphead button { width: 26px; height: 24px; padding: 0; background: none; border-radius: 4px; display: grid; place-items: center; color: var(--text); }
+.qphead button:hover:not(:disabled) { background: rgba(128, 128, 128, .25); }
+.qphead svg, .qprow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+#qpPath { margin: 6px; font-family: var(--mono); font-size: 12px; border-color: var(--focus); }
+.qplist { flex: 1; overflow: auto; min-height: 120px; padding-bottom: 4px; outline: none; }
+.qprow { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px; cursor: pointer; white-space: nowrap; font-size: 13px; }
+.qprow:hover { background: var(--hover); }
+.qprow.hl { background: var(--list-active); color: var(--text); }
+.qprow.off { opacity: .45; cursor: default; }
+.qprow .fi { width: 16px; font: 700 8.5px/16px var(--mono); color: #e37933; text-align: center; }
+.qprow .fo { color: #c09553; }
+.qpempty { padding: 10px 14px; color: var(--muted); font-size: 12px; }
+.qpfoot { display: flex; align-items: center; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
+.qpfoot .err { flex: 1; color: #f14c4c; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel { position: relative; }
+.sash { position: absolute; z-index: 20; }
+.sash.v { top: 0; bottom: 0; width: 5px; cursor: ew-resize; }
+.sash.h { left: 0; right: 0; height: 5px; cursor: ns-resize; }
+#xsash { right: -3px; }
+#sashRegs { left: -1px; }
+#sashPanel, #sashData { top: -1px; }
 .sash:hover, .sash.drag { background: var(--focus); transition: background .1s .2s; }
+body.resizing, body.resizing * { user-select: none !important; }
+body.resizing-v, body.resizing-v * { cursor: ew-resize !important; }
+body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 </style>
 </head>
 <body>
 <header>
   <span class="brand"><svg viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="2" fill="#007acc"/><path d="M4 11.5V4.5l4 4 4-4v7" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>MIPS</span>
-  <button id="btnNew" title="New file in the Explorer (Ctrl/Cmd+N)">New</button>
+  <span class="menuwrap"><button id="btnFile" title="New, open and save files">File ▾</button><div class="menu" id="fileMenu"></div></span>
   <button id="btnSave" title="Save (Ctrl/Cmd+S)">Save</button>
   <span class="sep"></span>
   <button id="btnAsm" title="Assemble (F3)">Assemble<kbd>F3</kbd></button>
@@ -305,13 +343,14 @@ body.no-explorer #explorer { display: none; }
       <span class="tw" id="xsecTw"><svg viewBox="0 0 16 16" style="transform:rotate(90deg)"><path d="M6 4l4 4-4 4"/></svg></span>
       <span class="name" id="xfolder">Workspace</span>
       <span class="xactions">
+        <button id="xOpen" title="Open Folder…"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z"/><path d="M8 7.5v4M6 9.5l2-2 2 2"/></svg></button>
         <button id="xNew" title="New File…"><svg viewBox="0 0 16 16"><path d="M9.5 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4"/><path d="M9.5 1.5V5H13v3"/><path d="M12 10.5v4M10 12.5h4"/></svg></button>
         <button id="xRefresh" title="Refresh Explorer"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M12 1.5v3h-3"/></svg></button>
         <button id="xCollapse" title="Collapse Folders in Explorer"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5.5 8h5"/></svg></button>
       </span>
     </div>
     <div id="xtree" tabindex="0" role="tree"></div>
-    <div class="sash" id="xsash"></div>
+    <div class="sash v" id="xsash" title="Drag to resize · double-click to reset"></div>
   </aside>
   <section class="panel" id="left">
     <div class="tabs">
@@ -330,7 +369,8 @@ body.no-explorer #explorer { display: none; }
         <div class="scroll" id="textScroll">
           <table id="textTable"><thead><tr><th title="Click to toggle a breakpoint">Bkpt</th><th>Address</th><th>Code</th><th>Basic</th><th>Line</th><th>Source</th></tr></thead><tbody></tbody></table>
         </div>
-        <div style="display:flex;flex-direction:column;min-height:0">
+        <div style="display:flex;flex-direction:column;min-height:0;position:relative">
+          <div class="sash h" id="sashData" title="Drag to resize · double-click to reset"></div>
           <div class="memhead">
             <b>Data segment</b>
             <input type="text" id="memAddr" value="0x10010000" spellcheck="false" title="Address (hex), register ($sp) or label">
@@ -346,6 +386,7 @@ body.no-explorer #explorer { display: none; }
   </section>
 
   <section class="panel" id="regs">
+    <div class="sash v" id="sashRegs" title="Drag to resize · double-click to reset"></div>
     <div class="tabs">
       <button data-rtab="gpr" class="active">Registers</button>
       <button data-rtab="fpr">Coproc 1</button>
@@ -356,6 +397,7 @@ body.no-explorer #explorer { display: none; }
   </section>
 
   <section class="panel" id="bottom">
+    <div class="sash h" id="sashPanel" title="Drag to resize · double-click to reset"></div>
     <div class="tabs">
       <button data-btab="console" class="active">Run I/O</button>
       <button data-btab="messages">Messages</button>
@@ -368,6 +410,16 @@ body.no-explorer #explorer { display: none; }
     <div class="tabbody" id="tab-messages"><pre class="console" id="messages"></pre></div>
   </section>
 </main>
+<div class="qp hidden" id="openDlg" role="dialog" aria-modal="true">
+  <div class="qpbox">
+    <div class="qphead"><b id="qpTitle">Open Folder</b>
+      <button id="qpHome" title="Home folder"><svg viewBox="0 0 16 16"><path d="M2 7.5L8 2.5l6 5M3.5 6.5v7h3.5v-4h2v4h3.5v-7"/></svg></button>
+      <button id="qpUp" title="Up one folder"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button></div>
+    <input type="text" id="qpPath" spellcheck="false" autocomplete="off" title="Type a folder path and press Enter">
+    <div class="qplist" id="qpList" tabindex="-1"></div>
+    <div class="qpfoot"><span class="err" id="qpErr"></span><button id="qpCancel">Cancel</button><button class="primary" id="qpOk">Open</button></div>
+  </div>
+</div>
 <footer>
   <span id="status">no program</span>
   <span id="metrics"></span>
@@ -544,11 +596,12 @@ function renderExplorer() {
   };
   walk(buildTree(), 0);
   if (!X.files.length && X.creating === null)
-    html = `<div class="xempty">This folder has no .asm or .s files yet.<br><br><button class="primary" id="xEmptyNew">New File</button></div>`;
+    html = `<div class="xempty">This folder has no .asm or .s files yet.<br><br><button class="primary" id="xEmptyNew">New File</button> <button id="xEmptyOpen">Open Folder…</button></div>`;
   tree.innerHTML = html;
   const inp = $("xNewName");
   if (inp) { inp.value = X.draft || ""; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
   const e = $("xEmptyNew"); if (e) e.addEventListener("click", () => startNewFile());
+  const o = $("xEmptyOpen"); if (o) o.addEventListener("click", () => openDialog("folder"));
 }
 $("xtree").addEventListener("click", e => {
   const row = e.target.closest(".xrow"); if (!row || row.querySelector("input")) return;
@@ -640,28 +693,199 @@ function showExplorer(on) {
 }
 $("actExplorer").addEventListener("click", () => showExplorer(document.body.classList.contains("no-explorer")));
 document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") { e.preventDefault(); openDialog("folder"); return; }
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
   const k = e.key.toLowerCase();
   if (k === "b") { e.preventDefault(); showExplorer(document.body.classList.contains("no-explorer")); }
+  else if (k === "o") { e.preventDefault(); openDialog("file"); }
   else if (k === "n") { e.preventDefault(); startNewFile(); }
 });
 (() => {
-  const w = +localStorage.getItem("mips.explorer.width");
-  if (w) document.querySelector("main").style.setProperty("--sbw", w + "px");
   if (localStorage.getItem("mips.explorer.hidden") === "1") showExplorer(false);
 })();
-$("xsash").addEventListener("mousedown", e => {
-  const main = document.querySelector("main"), sash = e.target, x0 = e.clientX, w0 = $("explorer").offsetWidth;
-  sash.classList.add("drag"); document.body.style.cursor = "ew-resize";
-  const mv = ev => main.style.setProperty("--sbw", Math.max(170, Math.min(600, w0 + ev.clientX - x0)) + "px");
-  const up = () => {
-    document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
-    sash.classList.remove("drag"); document.body.style.cursor = "";
-    localStorage.setItem("mips.explorer.width", $("explorer").offsetWidth);
+
+/* ---------- File menu, Open File / Open Folder, recent folders ---------- */
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+const KEY = k => MAC ? k.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘") : k;
+// In MIPS.app the native Finder dialog is used; in a browser, the page's own one.
+const NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mips);
+const recentFolders = () => JSON.parse(localStorage.getItem("mips.recent") || "[]");
+function addRecent(path) {
+  if (!path) return;
+  localStorage.setItem("mips.recent", JSON.stringify([path, ...recentFolders().filter(p => p !== path)].slice(0, 8)));
+}
+function renderFileMenu() {
+  const rec = recentFolders().filter(p => p !== S.config?.cwd);
+  const item = (act, label, kb) => `<button class="mi" data-act="${act}"><span>${label}</span>${kb ? `<span class="kb">${KEY(kb)}</span>` : ""}</button>`;
+  $("fileMenu").innerHTML =
+    item("new", "New File", "Ctrl+N") +
+    '<div class="msep"></div>' +
+    item("openFile", "Open File…", "Ctrl+O") +
+    item("openFolder", "Open Folder…", "Ctrl+Shift+O") +
+    (rec.length ? '<div class="msep"></div><div class="mhead">Open Recent</div>' +
+      rec.map(p => `<button class="recent" data-recent="${esc(p)}" title="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("") : "") +
+    '<div class="msep"></div>' +
+    item("save", "Save", "Ctrl+S");
+}
+$("btnFile").addEventListener("click", e => {
+  e.stopPropagation();
+  renderFileMenu();
+  $("fileMenu").classList.toggle("open");
+  $("toolsMenu").classList.remove("open");
+});
+document.addEventListener("click", e => { if (!e.target.closest("#fileMenu, #btnFile")) $("fileMenu").classList.remove("open"); });
+$("fileMenu").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  $("fileMenu").classList.remove("open");
+  if (b.dataset.recent) { openFolderPath(b.dataset.recent); return; }
+  ({ new: startNewFile, openFile: () => openDialog("file"), openFolder: () => openDialog("folder"), save })[b.dataset.act]();
+});
+$("xOpen").addEventListener("click", e => { e.stopPropagation(); openDialog("folder"); });
+
+function setFolder(cfg) {
+  S.config = Object.assign(S.config || {}, cfg);
+  $("xfolder").textContent = cfg.folder || cfg.cwd || "Workspace";
+  $("xsection").title = cfg.cwd || "";
+  addRecent(cfg.cwd);
+  if (NATIVE) window.webkit.messageHandlers.mips.postMessage({ cmd: "folder", path: cfg.cwd });
+}
+// Makes `dir` the workspace (the Explorer's folder), then opens `file` in it,
+// or the first file at its top level.
+async function openFolderPath(dir, file) {
+  if (S.dirty && !confirm("Discard unsaved changes?")) return false;
+  let cfg;
+  try { cfg = await post("/api/openfolder?path=" + encodeURIComponent(dir)); }
+  catch (e) {
+    msg("Cannot open " + dir + ": " + e.message, "err"); switchBottom("messages");
+    localStorage.setItem("mips.recent", JSON.stringify(recentFolders().filter(p => p !== dir)));
+    return false;
+  }
+  setFolder(cfg);
+  S.dirty = false; S.path = ""; $("src").value = ""; S.errLines.clear();
+  X.open.clear(); X.sel = null; X.creating = null; saveOpenFolders();
+  updateFileLabel(); renderEditor();
+  await loadFileList();
+  msg("Opened folder " + cfg.cwd, "ok");
+  if (file) await openFile(file).catch(e => msg(e.message, "err"));
+  else { const first = X.files.find(f => !f.includes("/")) || X.files[0]; if (first) await openFile(first).catch(() => {}); }
+  showExplorer(true);
+  return true;
+}
+// Called by MIPS.app after its Finder dialog: a folder path, and a file name in it (or null).
+window.mipsNativeOpen = (dir, file) => openFolderPath(dir, file || undefined);
+
+const D = { mode: "folder", path: "", parent: "", home: "", sep: "/", entries: [], hl: -1 };
+function openDialog(mode) {
+  $("fileMenu").classList.remove("open");
+  if (NATIVE) { window.webkit.messageHandlers.mips.postMessage({ cmd: mode === "file" ? "openFile" : "openFolder" }); return; }
+  D.mode = mode;
+  $("qpTitle").textContent = mode === "file" ? "Open File" : "Open Folder";
+  $("qpOk").textContent = mode === "file" ? "Open" : "Open Folder";
+  $("openDlg").classList.remove("hidden");
+  browseTo(S.config?.cwd || "");
+}
+function closeDialog() { $("openDlg").classList.add("hidden"); }
+async function browseTo(dir) {
+  $("qpErr").textContent = "";
+  try {
+    Object.assign(D, await api("/api/browse?dir=" + encodeURIComponent(dir)));
+    D.hl = -1;
+    $("qpPath").value = D.path + (D.path.endsWith(D.sep) ? "" : D.sep);
+    renderDialog();
+  } catch (e) { $("qpErr").textContent = e.message; }
+  $("qpPath").focus();
+}
+function renderDialog() {
+  const folder = `<svg class="fo" viewBox="0 0 16 16"><path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z"/></svg>`;
+  const rows = D.entries.map((e, i) => {
+    const off = !e.dir && D.mode === "folder";
+    return `<div class="qprow${i === D.hl ? " hl" : ""}${off ? " off" : ""}" data-i="${i}">` +
+           `${e.dir ? folder : `<span class="fi">${e.name.endsWith(".s") ? "S" : "asm"}</span>`}<span>${esc(e.name)}</span></div>`;
+  });
+  $("qpList").innerHTML = rows.join("") || `<div class="qpempty">No folders or .asm files here.</div>`;
+  $("qpUp").disabled = !D.parent;
+  $("qpList").querySelector(".hl")?.scrollIntoView({ block: "nearest" });
+}
+const joinPath = name => D.path + (D.path.endsWith(D.sep) ? "" : D.sep) + name;
+function activate(i) {
+  const e = D.entries[i]; if (!e) return;
+  if (e.dir) browseTo(joinPath(e.name));
+  else if (D.mode === "file") { closeDialog(); openFolderPath(D.path, e.name); }
+}
+$("qpList").addEventListener("click", e => {
+  const r = e.target.closest(".qprow");
+  if (r && !r.classList.contains("off")) activate(+r.dataset.i);
+});
+$("qpUp").addEventListener("click", () => { if (D.parent) browseTo(D.parent); });
+$("qpHome").addEventListener("click", () => browseTo(D.home));
+$("qpCancel").addEventListener("click", closeDialog);
+$("openDlg").addEventListener("mousedown", e => { if (e.target.id === "openDlg") closeDialog(); });
+$("qpOk").addEventListener("click", () => {
+  const e = D.entries[D.hl];
+  if (D.mode === "file") {
+    if (e && !e.dir) activate(D.hl); else $("qpErr").textContent = "Pick an .asm or .s file.";
+    return;
+  }
+  closeDialog();
+  openFolderPath(e && e.dir ? joinPath(e.name) : D.path);
+});
+$("qpPath").addEventListener("keydown", e => {
+  const n = D.entries.length;
+  const step = d => {
+    let i = D.hl;
+    for (let k = 0; k < n; k++) { i = (i + d + n) % n; if (D.entries[i].dir || D.mode === "file") break; }
+    D.hl = i; renderDialog();
   };
-  document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+  if (e.key === "Escape") closeDialog();
+  else if (e.key === "ArrowDown" && n) step(1);
+  else if (e.key === "ArrowUp" && n) step(-1);
+  else if (e.key === "Enter") {
+    const typed = $("qpPath").value.trim();
+    if (D.hl >= 0) activate(D.hl);
+    else if (/\.(asm|s)$/i.test(typed) && D.mode === "file") {
+      const cut = Math.max(typed.lastIndexOf("/"), typed.lastIndexOf("\\"));
+      closeDialog(); openFolderPath(typed.slice(0, cut + 1) || D.path, typed.slice(cut + 1));
+    }
+    else if (typed.replace(/[\\/]+$/, "") === D.path.replace(/[\\/]+$/, "")) $("qpOk").click();
+    else browseTo(typed.replace(/^~(?=$|[\\/])/, D.home));
+  }
+  else return;
   e.preventDefault();
 });
+$("qpPath").addEventListener("input", () => { D.hl = -1; renderDialog(); });
+
+/* ---------- resizable panels: drag an edge; double-click it to reset ---------- */
+function makeSash(id, { prop, host, measure, sign, min, max, axis }) {
+  const sash = $(id), hostEl = () => document.querySelector(host);
+  const saved = localStorage.getItem("mips.size." + prop);
+  if (saved) hostEl().style.setProperty(prop, saved + "px");
+  sash.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
+    const start = axis === "v" ? e.clientX : e.clientY, v0 = measure();
+    sash.classList.add("drag"); document.body.classList.add("resizing", "resizing-" + axis);
+    const mv = ev => {
+      const v = Math.round(Math.max(min, Math.min(max(), v0 + sign * ((axis === "v" ? ev.clientX : ev.clientY) - start))));
+      hostEl().style.setProperty(prop, v + "px");
+    };
+    const up = () => {
+      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
+      sash.classList.remove("drag"); document.body.classList.remove("resizing", "resizing-" + axis);
+      localStorage.setItem("mips.size." + prop, Math.round(measure()));
+    };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+    e.preventDefault();
+  });
+  sash.addEventListener("dblclick", () => { hostEl().style.removeProperty(prop); localStorage.removeItem("mips.size." + prop); });
+}
+const mainEl = () => document.querySelector("main");
+makeSash("xsash", { prop: "--sbw", host: "main", axis: "v", sign: 1, min: 170, measure: () => $("explorer").offsetWidth,
+  max: () => Math.max(170, mainEl().clientWidth - 48 - $("regs").offsetWidth - 300) });
+makeSash("sashRegs", { prop: "--regw", host: "main", axis: "v", sign: -1, min: 200, measure: () => $("regs").offsetWidth,
+  max: () => Math.max(200, mainEl().clientWidth - 48 - $("explorer").offsetWidth - 300) });
+makeSash("sashPanel", { prop: "--panelh", host: "main", axis: "h", sign: -1, min: 80, measure: () => $("bottom").offsetHeight,
+  max: () => Math.max(80, mainEl().clientHeight - 120) });
+makeSash("sashData", { prop: "--datah", host: ".exec", axis: "h", sign: -1, min: 70, measure: () => $("sashData").parentElement.offsetHeight,
+  max: () => Math.max(70, document.querySelector(".exec").clientHeight - 60) });
 
 async function openFile(path) {
   if (path === S.path && S.dirty) { switchTab("edit"); return true; }   // already open: keep the edits
@@ -674,7 +898,6 @@ async function openFile(path) {
   $("src").scrollTop = 0;
   return true;
 }
-$("btnNew").addEventListener("click", () => startNewFile());
 async function save() {
   if (!S.path) {
     const name = prompt("Save as (.asm, inside this folder):", "untitled.asm");
@@ -1394,7 +1617,7 @@ BUILD.lab = w => {
     $("optBack").checked = localStorage.getItem("mips.backstep") !== "0";
     await sendToolFlags();
     S.config = await api("/api/config");
-    if (S.config.folder) { $("xfolder").textContent = S.config.folder; $("xsection").title = S.config.folder; }
+    setFolder(S.config);
     await loadFileList();
     if (S.config.initial) await openFile(S.config.initial);
     else { updateFileLabel(); renderEditor(); }

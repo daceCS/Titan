@@ -1,11 +1,14 @@
 // MIPS.app: a native window around the simulator's built-in IDE.
 // Starts the bundled `mips gui` server on a free local port, with the
-// workspace folder (~/Documents/MIPS) as its working directory, and shows the
-// page in a WKWebView. The server stops when the app quits.
+// workspace folder (~/Documents/MIPS, or the folder opened last) as its
+// working directory, and shows the page in a WKWebView. File > Open File and
+// Open Folder use the Finder dialog and hand the choice to the page. The server
+// stops when the app quits.
 import Cocoa
+import UniformTypeIdentifiers
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
   var window: NSWindow!
   var webView: WKWebView!
   var server: Process?
@@ -13,12 +16,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   var port: UInt16 = 0
   let workspace = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Documents/MIPS", isDirectory: true)
+  // The folder shown in the Explorer; remembered between launches.
+  var currentFolder: URL!
 
   func applicationDidFinishLaunching(_ note: Notification) {
     buildMenu()
     prepareWorkspace()
+    currentFolder = workspace
+    var isDir: ObjCBool = false
+    if let last = UserDefaults.standard.string(forKey: "folder"),
+       FileManager.default.fileExists(atPath: last, isDirectory: &isDir), isDir.boolValue {
+      currentFolder = URL(fileURLWithPath: last, isDirectory: true)
+    }
 
     let config = WKWebViewConfiguration()
+    config.userContentController.add(self, name: "mips")
     webView = WKWebView(frame: .zero, configuration: config)
     webView.uiDelegate = self
     webView.navigationDelegate = self
@@ -90,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     let p = Process()
     p.executableURL = bin
     p.arguments = ["gui", String(port), "--no-open"]
-    p.currentDirectoryURL = workspace
+    p.currentDirectoryURL = currentFolder
     p.standardOutput = FileHandle.nullDevice
     p.terminationHandler = { [weak self] proc in
       DispatchQueue.main.async {
@@ -175,9 +187,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     a.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil) }
   }
 
+  // MARK: Open File / Open Folder (Finder dialog) and messages from the page
+
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+    switch cmd {
+    case "openFile": openFile(nil)
+    case "openFolder": openFolder(nil)
+    case "folder":   // the page switched folders: remember it for the next launch
+      if let path = body["path"] as? String, !path.isEmpty {
+        currentFolder = URL(fileURLWithPath: path, isDirectory: true)
+        UserDefaults.standard.set(path, forKey: "folder")
+      }
+    default: break
+    }
+  }
+
+  @objc func openFile(_ sender: Any?) {
+    let panel = NSOpenPanel()
+    panel.title = "Open File"
+    panel.prompt = "Open"
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = false
+    panel.allowedContentTypes = ["asm", "s"].compactMap { UTType(filenameExtension: $0) }
+    panel.directoryURL = currentFolder
+    panel.beginSheetModal(for: window) { [weak self] r in
+      guard r == .OK, let url = panel.url else { return }
+      self?.tellPage(folder: url.deletingLastPathComponent().path, file: url.lastPathComponent)
+    }
+  }
+
+  @objc func openFolder(_ sender: Any?) {
+    let panel = NSOpenPanel()
+    panel.title = "Open Folder"
+    panel.prompt = "Open"
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.canCreateDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.directoryURL = currentFolder
+    panel.beginSheetModal(for: window) { [weak self] r in
+      guard r == .OK, let url = panel.url else { return }
+      self?.tellPage(folder: url.path, file: nil)
+    }
+  }
+
+  func tellPage(folder: String, file: String?) {
+    let args: [Any] = [folder, file ?? NSNull()]
+    guard let data = try? JSONSerialization.data(withJSONObject: args),
+          let json = String(data: data, encoding: .utf8) else { return }
+    webView.evaluateJavaScript("window.mipsNativeOpen && window.mipsNativeOpen(...\(json))")
+  }
+
   // MARK: menu
 
-  @objc func showWorkspace(_ sender: Any?) { NSWorkspace.shared.open(workspace) }
+  @objc func showWorkspace(_ sender: Any?) { NSWorkspace.shared.open(currentFolder ?? workspace) }
   @objc func reloadPage(_ sender: Any?) { webView.reload() }
 
   func buildMenu() {
@@ -194,7 +259,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     let fileItem = NSMenuItem()
     let fileMenu = NSMenu(title: "File")
-    let ws = fileMenu.addItem(withTitle: "Show Workspace in Finder", action: #selector(showWorkspace(_:)), keyEquivalent: "")
+    fileMenu.addItem(withTitle: "Open File…", action: #selector(openFile(_:)), keyEquivalent: "o").target = self
+    fileMenu.addItem(withTitle: "Open Folder…", action: #selector(openFolder(_:)), keyEquivalent: "O").target = self
+    fileMenu.addItem(.separator())
+    let ws = fileMenu.addItem(withTitle: "Show Folder in Finder", action: #selector(showWorkspace(_:)), keyEquivalent: "")
     ws.target = self
     fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     fileItem.submenu = fileMenu
