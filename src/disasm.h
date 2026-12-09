@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Disassembler for MIPS32 words (used for the GUI's "Basic" column).
 #pragma once
 #include <cstdint>

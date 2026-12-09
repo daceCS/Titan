@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // MIPS32 CPU simulator (MARS-compatible behavior) with a pre-decoding interpreter.
 #pragma once
 #include <cstdint>

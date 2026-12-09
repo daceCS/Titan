@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // MARS syscall services (1-17, 30-36, 40-44, 50-59) and the keyboard/display MMIO.
 #pragma once
 #include <cstdint>

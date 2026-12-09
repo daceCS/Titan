@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Backstepping and the MARS analysis tools for the GUI.
 //
 // The Tracer runs a program one instruction at a time. Before each instruction

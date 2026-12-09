@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Decoded instruction kinds, shared by the interpreter (cpu.cpp) and the GUI's
 // tracer (tools.cpp), which inspects each instruction before it executes.
 #pragma once

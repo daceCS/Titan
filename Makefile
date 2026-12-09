@@ -8,17 +8,33 @@ ifeq ($(OS),Windows_NT)
   LDFLAGS += -static -lws2_32
 endif
 
-SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp src/mcp.cpp src/agent.cpp
+SRCS := src/main.cpp src/cpu.cpp src/syscalls.cpp src/assembler.cpp src/disasm.cpp src/gui.cpp src/tools.cpp src/mcp.cpp src/agent.cpp src/target.cpp src/target_mips.cpp src/lineasm.cpp src/rv32asm.cpp src/uc_target.cpp
+
+# ARM, x86 and RISC-V targets need Unicorn, Keystone and Capstone (brew install unicorn keystone capstone).
+# Found automatically; without them Titan builds with the MIPS target only. Make with NO_UNICORN=1 to skip them.
+UC_PREFIXES := $(shell brew --prefix 2>/dev/null) /usr/local /usr /mingw64 /opt/homebrew
+UC_PREFIX := $(firstword $(foreach p,$(UC_PREFIXES),$(if $(and $(wildcard $(p)/include/unicorn/unicorn.h),$(wildcard $(p)/include/keystone/keystone.h),$(wildcard $(p)/include/capstone/capstone.h)),$(p))))
+ifneq ($(NO_UNICORN),1)
+ifneq ($(UC_PREFIX),)
+  UCFLAGS := -DTITAN_UNICORN -I$(UC_PREFIX)/include
+  # Static archives when present, so the binary (and Titan.app) runs without these libraries installed.
+  ifneq ($(and $(wildcard $(UC_PREFIX)/lib/libunicorn.a),$(wildcard $(UC_PREFIX)/lib/libkeystone.a),$(wildcard $(UC_PREFIX)/lib/libcapstone.a)),)
+    UCLIBS := $(UC_PREFIX)/lib/libunicorn.a $(UC_PREFIX)/lib/libkeystone.a $(UC_PREFIX)/lib/libcapstone.a -lpthread
+  else
+    UCLIBS := -L$(UC_PREFIX)/lib -lunicorn -lkeystone -lcapstone
+  endif
+endif
+endif
 OBJS := $(SRCS:src/%.cpp=build/%.o)
 APP  := build/Titan.app
 
 all: build/titan
 
 build/titan: $(OBJS)
-	$(CXX) $(CXXFLAGS) -o $@ $(OBJS) $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJS) $(LDFLAGS) $(UCLIBS)
 
 build/%.o: src/%.cpp src/*.h build/gui_html.h build/hello_asm.h | build
-	$(CXX) $(CXXFLAGS) -Ibuild -c -o $@ $<
+	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Ibuild -c -o $@ $<
 
 # The GUI page is embedded in the binary, and so is the example program
 # (the Windows build writes it into a new workspace).
@@ -75,13 +91,18 @@ build:
 
 # Backstepping and tool tracer vs. plain execution.
 build/trace_test: tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
-	$(CXX) $(CXXFLAGS) -Isrc -o $@ tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/trace_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
 
-test: build/titan build/trace_test
+# The Target interface and the non-MIPS targets.
+build/target_test: tests/target_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS))
+	$(CXX) $(CXXFLAGS) $(UCFLAGS) -Isrc -o $@ tests/target_test.cpp $(filter-out build/main.o build/gui.o build/mcp.o,$(OBJS)) $(LDFLAGS) $(UCLIBS)
+
+test: build/titan build/trace_test $(if $(UCFLAGS),build/target_test)
 	./tests/run_tests.sh
 	./tests/fuse/check.sh
 	./tests/trace_check.sh
 	./tests/person_detect/check.sh
+	$(if $(UCFLAGS),./build/target_test)
 
 clean:
 	rm -rf build

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Checks the GUI's tracer (src/tools.cpp) against plain execution:
 //  1. A traced run (one instruction at a time, recording backstep history)
 //     ends in exactly the state and output of an untraced run.

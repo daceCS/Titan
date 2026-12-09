@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Titan command line: a MARS-compatible "java -jar Mars.jar ..." replacement.
 #include <sys/stat.h>
 
@@ -28,6 +29,7 @@
 #include "gui.h"
 #include "mcp.h"
 #include "syscalls.h"
+#include "target.h"
 #ifdef _WIN32
 #include "hello_asm.h"  // examples/hello.asm, embedded at build time
 #endif
@@ -66,6 +68,8 @@ Options (MARS spelling; a leading '-' is also accepted):
              .kdata, or a range like 0x10010000-0x10010100
   me         send messages (errors, warnings) to stderr (always on here)
   pa         everything after this is passed to the program in $a0/$a1
+  target <id>  simulate another machine (default mips); see list-targets
+  list-targets print the available targets and exit
   h          show this help
 
 Memory: MARS layout (.text 0x00400000, .data 0x10010000, heap 0x10040000,
@@ -83,34 +87,11 @@ bool fileExists(const std::string& p) {
   return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
 
-int regNumber(const std::string& name, bool& isFloat) {
-  static const char* names[] = {"zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2",
-                                "t3",   "t4", "t5", "t6", "t7", "s0", "s1", "s2", "s3", "s4", "s5",
-                                "s6",   "s7", "t8", "t9", "k0", "k1", "gp", "sp", "fp", "ra"};
-  std::string n = name.substr(1);
-  isFloat = false;
-  if (n.size() >= 2 && n[0] == 'f' && n != "fp" && isdigit(static_cast<unsigned char>(n[1]))) {
-    isFloat = true;
-    int v = atoi(n.c_str() + 1);
-    return v >= 0 && v < 32 ? v : -1;
-  }
-  if (!n.empty() && isdigit(static_cast<unsigned char>(n[0]))) {
-    int v = atoi(n.c_str());
-    return v >= 0 && v < 32 ? v : -1;
-  }
-  for (int i = 0; i < 32; i++)
-    if (n == names[i]) return i;
-  if (n == "hi") return 32;
-  if (n == "lo") return 33;
-  if (n == "pc") return 34;
-  return -1;
-}
-
 struct DumpReq {
   std::string segment, format, file;
 };
 
-bool doDump(const DumpReq& d, CPU& cpu, const Program& prog) {
+bool doDump(const DumpReq& d, const Target& tgt, const Program& prog) {
   uint32_t lo, hi;
   std::string seg = lower(d.segment);
   if (seg == ".text") { lo = layout::TEXT_BASE; hi = prog.textEnd; }
@@ -139,7 +120,7 @@ bool doDump(const DumpReq& d, CPU& cpu, const Program& prog) {
   if (!f) return false;
   std::string fmt = lower(d.format);
   for (uint32_t a = lo; a < hi; a += 4) {
-    uint32_t w = cpu.mem.r32(a);
+    uint32_t w = tgt.read32(a);
     if (fmt == "hextext") {
       fprintf(f, "%08x\n", w);
     } else if (fmt == "binarytext") {
@@ -204,6 +185,8 @@ int main(int argc, char** argv) {
   int64_t maxSteps = -1;
   AssemblerOptions aopts;
   bool delayed = false, smc = false, nofuse = false;
+  std::string targetId = kDefaultTarget;
+  bool targetGiven = false;
 
   if (argc >= 2 && lower(argv[1]) == "mcp") return runMcp();
 
@@ -230,6 +213,16 @@ int main(int argc, char** argv) {
       break;
     }
     if (a == "h" || a == "help") { usage(); return 0; }
+    if (a == "list-targets") {
+      for (const auto& t : listTargets()) printf("%s\t%s\t%s\n", t.id.c_str(), t.name.c_str(), t.board.name.c_str());
+      return 0;
+    }
+    if (a == "target") {
+      if (i + 1 >= argc) { fprintf(stderr, "target requires an id\n"); return 1; }
+      targetId = lower(argv[++i]);
+      targetGiven = true;
+      continue;
+    }
     if (a == "a") { assembleOnly = true; continue; }
     if (a == "nc") { banner = false; continue; }
     if (a == "ic") { showIc = true; continue; }
@@ -274,8 +267,19 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  if (!targetGiven) {  // a `target: id` comment in the first file picks the machine
+    std::ifstream first(files[0], std::ios::binary);
+    std::string head((std::istreambuf_iterator<char>(first)), std::istreambuf_iterator<char>());
+    std::string t = detectTarget(head);
+    if (!t.empty()) targetId = t;
+  }
+  std::unique_ptr<Target> tgt = makeTarget(targetId);
+  if (!tgt) {
+    fprintf(stderr, "Unknown target '%s'. Try: titan list-targets\n", targetId.c_str());
+    return 1;
+  }
   aopts.delayedBranching = delayed;
-  Program prog = assemble(files, aopts);
+  Program prog = tgt->assemble(files, aopts);
   for (const auto& w : prog.warnings) fprintf(stderr, "%s\n", w.c_str());
   if (!prog.errors.empty()) {
     for (const auto& e : prog.errors) fprintf(stderr, "%s\n", e.c_str());
@@ -283,36 +287,28 @@ int main(int argc, char** argv) {
     return asmErrCode;
   }
 
-  CPU cpu;
-  cpu.delayedBranching = delayed;
-  cpu.selfModifyingCode = smc;
-  cpu.fuse = !nofuse;
-  for (const auto& w : prog.text) cpu.mem.w32(w.addr, w.word);
-  for (const auto& ch : prog.data) cpu.mem.writeBytes(ch.addr, ch.bytes.data(), ch.bytes.size());
-  cpu.textEnd = prog.textEnd;
-  cpu.ktextEnd = prog.ktextEnd;
-  cpu.pc = layout::TEXT_BASE;
-  if (startMain) {
-    uint32_t m;
-    if (prog.lookup("main", m)) cpu.pc = m;
-  }
+  LoadOptions lopts;
+  lopts.delayedBranching = delayed;
+  lopts.selfModifyingCode = smc;
+  lopts.fuse = !nofuse;
+  lopts.startMain = startMain;
+  lopts.args = progArgs;
+  tgt->load(prog, lopts);
 
   for (const auto& d : dumps) {
-    if (!doDump(d, cpu, prog)) {
+    if (!doDump(d, *tgt, prog)) {
       fprintf(stderr, "dump failed: %s %s %s\n", d.segment.c_str(), d.format.c_str(), d.file.c_str());
       return 1;
     }
   }
   if (assembleOnly) return 0;
 
-  if (!progArgs.empty()) cpu.setProgramArgs(progArgs);
-
   auto t0 = std::chrono::steady_clock::now();
-  StopReason why = cpu.run(maxSteps);
+  StopReason why = tgt->run(maxSteps);
   auto t1 = std::chrono::steady_clock::now();
-  cpu.sys().flush();
+  tgt->flushIo();
 
-  int rc = cpu.exitCode;
+  int rc = tgt->exitCode();
   switch (why) {
     case StopReason::Exit:
     case StopReason::Breakpoint:  // no breakpoints from the command line
@@ -324,9 +320,9 @@ int main(int argc, char** argv) {
       printf("\nProgram terminated when maximum step limit %lld reached.\n", static_cast<long long>(maxSteps));
       break;
     case StopReason::Error: {
-      std::string where = prog.describe(cpu.errorPc);
+      std::string where = prog.describe(tgt->errorPc());
       fprintf(stderr, "\nError in %s: Runtime exception at 0x%08x: %s\n",
-              where.empty() ? "(unknown)" : where.c_str(), cpu.errorPc, cpu.errorMessage.c_str());
+              where.empty() ? "(unknown)" : where.c_str(), tgt->errorPc(), tgt->errorMessage().c_str());
       fprintf(stderr, "Processing terminated due to errors.\n");
       rc = simErrCode;
       break;
@@ -335,25 +331,29 @@ int main(int argc, char** argv) {
   fflush(stdout);
 
   for (const auto& r : regsToShow) {
-    bool isF;
-    int n = regNumber(r, isF);
+    int n = tgt->findReg(r);
     if (n < 0) {
       fprintf(stderr, "unknown register %s\n", r.c_str());
       continue;
     }
-    uint32_t v = isF ? cpu.f[n] : n == 32 ? cpu.hi : n == 33 ? cpu.lo : n == 34 ? cpu.pc : cpu.r[n];
+    const RegInfo& ri = tgt->registers()[n];
+    uint32_t v = static_cast<uint32_t>(tgt->reg(n));
     if (hexDisplay)
       printf("%s\t0x%08x\n", r.c_str(), v);
-    else if (isF)
-      printf("%s\t%s\n", r.c_str(), javaFloatToString(cpu.getS(n)).c_str());
+    else if (ri.group == "float")
+      {
+      float fv;
+      memcpy(&fv, &v, 4);
+      printf("%s\t%s\n", r.c_str(), javaFloatToString(fv).c_str());
+    }
     else
       printf("%s\t%d\n", r.c_str(), static_cast<int32_t>(v));
   }
-  if (showIc) printf("%llu\n", static_cast<unsigned long long>(cpu.steps));
+  if (showIc) printf("%llu\n", static_cast<unsigned long long>(tgt->steps()));
   if (showStats) {
     double secs = std::chrono::duration<double>(t1 - t0).count();
     fprintf(stderr, "[stats] %llu instructions in %.3f s = %.1f MIPS\n",
-            static_cast<unsigned long long>(cpu.steps), secs, secs > 0 ? cpu.steps / secs / 1e6 : 0.0);
+            static_cast<unsigned long long>(tgt->steps()), secs, secs > 0 ? tgt->steps() / secs / 1e6 : 0.0);
   }
   return rc;
 }

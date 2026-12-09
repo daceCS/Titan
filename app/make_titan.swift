@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Renders an illustration of Titan, Saturn's largest moon: an orange hazy globe
 // lit from the upper left, with a glowing atmosphere. Used for the website
 // and the app icon.

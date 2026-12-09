@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The IDE's AI chat panel: runs local coding agents in the background (see agent.h).
 #include "agent.h"
 

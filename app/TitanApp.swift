@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Titan.app: a native window around the simulator's built-in IDE.
 // Starts the bundled `titan gui` server on a free local port, with the
 // workspace folder (~/Documents/Titan, or the folder opened last) as its
