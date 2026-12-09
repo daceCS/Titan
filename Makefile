@@ -46,13 +46,13 @@ build/hello_asm.h: examples/hello.asm | build
 # Native macOS app: a window around the GUI, with the simulator inside.
 app: $(APP)
 
-$(APP): build/titan app/TitanApp.swift app/Info.plist app/make_titan.swift examples/*.asm examples/*.bin
+$(APP): build/titan app/TitanApp.swift app/Info.plist app/make_titan.swift examples/*.asm
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources/examples
 	swiftc -O -o $(APP)/Contents/MacOS/Titan app/TitanApp.swift -framework Cocoa -framework WebKit
 	cp build/titan $(APP)/Contents/MacOS/titan-engine
 	cp app/Info.plist $(APP)/Contents/Info.plist
-	cp examples/*.asm examples/*.bin $(APP)/Contents/Resources/examples/
+	cp examples/*.asm $(APP)/Contents/Resources/examples/
 	swift app/make_titan.swift build/AppIcon.iconset
 	iconutil -c icns -o $(APP)/Contents/Resources/AppIcon.icns build/AppIcon.iconset
 	codesign --force --deep --sign - $(APP)
@@ -71,7 +71,7 @@ dist:
 	lipo -create -output $(DIST)/Titan.app/Contents/MacOS/Titan $(DIST)/arm64/app-shell $(DIST)/x86_64/app-shell
 	lipo -create -output $(DIST)/Titan.app/Contents/MacOS/titan-engine $(DIST)/arm64/titan-cli $(DIST)/x86_64/titan-cli
 	cp app/Info.plist $(DIST)/Titan.app/Contents/Info.plist
-	cp examples/*.asm examples/*.bin $(DIST)/Titan.app/Contents/Resources/examples/
+	cp examples/*.asm $(DIST)/Titan.app/Contents/Resources/examples/
 	swift app/make_titan.swift $(DIST)/AppIcon.iconset
 	iconutil -c icns -o $(DIST)/Titan.app/Contents/Resources/AppIcon.icns $(DIST)/AppIcon.iconset
 	codesign --force --deep --sign - $(DIST)/Titan.app
