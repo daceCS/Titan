@@ -499,6 +499,48 @@ uint32_t Syscalls::mmioRead(uint32_t addr) {
     return (c_.mem.r32(word) & ~0xffu) | code;
   }
   if (word == 0xffff0008) return 1;  // transmitter always ready
+  // Bitmap Display click MMIO registers:
+  //   0xffff0020: ready (bit 0 = 1 when a click is queued); write 0 to consume
+  //   0xffff0024: unit X of the queued click
+  //   0xffff0028: unit Y of the queued click
+  //   0xffff002c: button (1 = left, 2 = right, 3 = middle)
+  if (word == 0xffff0020) {
+    return hooks_ && hooks_->bitmapClickReady && hooks_->bitmapClickReady() ? 1 : 0;
+  }
+  if (word == 0xffff0024 || word == 0xffff0028 || word == 0xffff002c) {
+    BitmapClick ev = lastBitmapClick_;
+    if (hooks_ && hooks_->bitmapClickPeek) hooks_->bitmapClickPeek(ev);
+    if (word == 0xffff0024) return ev.x;
+    if (word == 0xffff0028) return ev.y;
+    return ev.button;
+  }
+  // Camera tool MMIO registers:
+  //   0xffff0030: control. Reading it delivers a new frame, if the camera has one,
+  //               into memory at the frame address and returns bit 0 = 1 (new frame);
+  //               bit 1 = 1 while the camera is streaming.
+  //   0xffff0034: frame width in pixels, 0xffff0038: frame height
+  //   0xffff003c: frame address (read/write, default 0x10010000, the Bitmap Display base)
+  if (word == 0xffff0030) {
+    if (!hooks_ || !hooks_->cameraInfo) return 0;
+    uint32_t w = 0, h = 0;
+    bool live = false;
+    hooks_->cameraInfo(w, h, live);
+    uint32_t v = live ? 2u : 0u;
+    uint64_t seq = 0;
+    if (hooks_->cameraTake && hooks_->cameraTake(camSeq_, camBuf_, w, h, seq)) {
+      camSeq_ = seq;
+      for (size_t i = 0; i < camBuf_.size(); i++) c_.mem.w32(camAddr_ + 4 * static_cast<uint32_t>(i), camBuf_[i]);
+      v |= 1u;
+    }
+    return v;
+  }
+  if (word == 0xffff0034 || word == 0xffff0038) {
+    uint32_t w = 0, h = 0;
+    bool live = false;
+    if (hooks_ && hooks_->cameraInfo) hooks_->cameraInfo(w, h, live);
+    return word == 0xffff0034 ? w : h;
+  }
+  if (word == 0xffff003c) return camAddr_;
   return c_.mem.r32(word);
 }
 
@@ -506,6 +548,18 @@ void Syscalls::mmioWrite(uint32_t addr, uint32_t v, int size) {
   if ((addr & ~3u) == 0xffff000c) {
     if (hooks_ && hooks_->mmioActive && hooks_->mmioActive()) hooks_->mmioDisplay(static_cast<char>(v & 0xff));
     else outChar(static_cast<char>(v & 0xff));
+    return;
+  }
+  if ((addr & ~3u) == 0xffff003c) {
+    camAddr_ = v & ~3u;
+    return;
+  }
+  if ((addr & ~3u) == 0xffff0030) return;  // control is read-only
+  if ((addr & ~3u) == 0xffff0020) {
+    if ((v & 1u) == 0 && hooks_ && hooks_->bitmapClickPop) {
+      BitmapClick ev;
+      if (hooks_->bitmapClickPop(ev)) lastBitmapClick_ = ev;
+    }
     return;
   }
   if (size == 4)

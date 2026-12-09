@@ -162,6 +162,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
   }
   var titleObserver: NSKeyValueObservation?
 
+  // MARK: Camera tool
+
+  // The page asks for the webcam (Tools > Camera). Only the IDE's own page on
+  // 127.0.0.1 gets it, and only the camera; macOS still asks the user once.
+  func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+               initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+               decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+    decisionHandler(origin.host == "127.0.0.1" && type == .camera ? .grant : .deny)
+  }
+
   // MARK: JavaScript dialogs (alert / confirm / prompt)
 
   func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
@@ -295,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     let viewMenu = NSMenu(title: "View")
     let rl = viewMenu.addItem(withTitle: "Reload", action: #selector(reloadPage(_:)), keyEquivalent: "r")
     rl.target = self
-    let chat = viewMenu.addItem(withTitle: "Claude Code Chat", action: #selector(showChat(_:)), keyEquivalent: "i")
+    let chat = viewMenu.addItem(withTitle: "AI Chat", action: #selector(showChat(_:)), keyEquivalent: "i")
     chat.keyEquivalentModifierMask = [.command, .control]
     chat.target = self
     viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
@@ -312,8 +322,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     let helpItem = NSMenuItem()
     let helpMenu = NSMenu(title: "Help")
-    helpMenu.addItem(withTitle: "Chat with Claude Code", action: #selector(showChat(_:)), keyEquivalent: "").target = self
-    helpMenu.addItem(withTitle: "Connect Claude Code or Codex…", action: #selector(showAgentSetup(_:)), keyEquivalent: "").target = self
+    helpMenu.addItem(withTitle: "AI Chat", action: #selector(showChat(_:)), keyEquivalent: "").target = self
+    helpMenu.addItem(withTitle: "Connect Coding Agents…", action: #selector(showAgentSetup(_:)), keyEquivalent: "").target = self
     helpItem.submenu = helpMenu
     main.addItem(helpItem)
     NSApp.helpMenu = helpMenu

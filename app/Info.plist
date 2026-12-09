@@ -12,6 +12,7 @@
   <key>CFBundleVersion</key><string>3</string>
   <key>LSMinimumSystemVersion</key><string>13.3</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCameraUsageDescription</key><string>The Camera tool sends webcam frames into the simulated MIPS memory so your programs can do image recognition.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>Titan: a MARS-compatible MIPS assembler, simulator and IDE</string>
   <key>NSAppTransportSecurity</key>

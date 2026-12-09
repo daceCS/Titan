@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Titan user guide</title>
+<meta name="description" content="How to use Titan, the MARS-compatible MIPS assembler, simulator and IDE: the editor, debugger, MARS tools, the Camera tool and image recognition, AI chat, the command line and the MMIO register map.">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2">
+<link rel="icon" type="image/png" sizes="256x256" href="icon.png?v=2">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root {
+  --bg: #15181e; --panel: #1d2128; --panel2: #232831; --border: #2e343e;
+  --text: #e6e9ef; --muted: #9aa3b2; --accent: #4f9cf7; --accent2: #2f7de1;
+  --green: #4ade80; --amber: #fbbf24; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre, kbd { font-family: var(--mono); }
+code { background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; font-size: .88em; }
+kbd { background: var(--panel2); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; font-size: .85em; }
+pre { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  overflow-x: auto; font-size: 14px; line-height: 1.55; margin: 12px 0 18px; }
+pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+pre .c { color: #7c8595; }
+
+nav.top { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px;
+  border-bottom: 1px solid var(--border); }
+nav.top .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--text); }
+nav.top .brand img { width: 30px; height: 30px; }
+nav.top .brand span { color: var(--muted); font-weight: 500; }
+nav.top .links { display: flex; gap: 22px; font-size: 15px; }
+nav.top .links a { color: var(--muted); }
+nav.top .links a:hover { color: var(--text); text-decoration: none; }
+
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; max-width: 1200px; margin: 0 auto; padding: 0 24px 80px; }
+aside { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 28px 0; font-size: 14px; }
+aside b { display: block; color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: .08em; margin: 18px 0 6px; }
+aside b:first-child { margin-top: 0; }
+aside a { display: block; color: var(--muted); padding: 3px 0 3px 10px; border-left: 2px solid transparent; }
+aside a:hover { color: var(--text); text-decoration: none; border-left-color: var(--border); }
+
+main { padding: 28px 0; min-width: 0; }
+main h1 { font-size: 40px; line-height: 1.15; margin: 8px 0 10px; letter-spacing: -0.02em; }
+main p.lead { font-size: 18px; color: var(--muted); margin: 0 0 8px; max-width: 760px; }
+main h2 { font-size: 28px; margin: 56px 0 6px; letter-spacing: -0.01em; padding-top: 8px; border-top: 1px solid var(--border); }
+main h3 { font-size: 19px; margin: 30px 0 4px; }
+main p, main li { max-width: 800px; }
+main ul, main ol { padding-left: 22px; }
+main li { margin: 4px 0; }
+
+table { border-collapse: collapse; width: 100%; max-width: 860px; margin: 12px 0 20px; font-size: 14.5px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+td code { white-space: nowrap; }
+
+.note, .tip, .warn { border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--panel);
+  border-radius: 8px; padding: 12px 16px; margin: 16px 0; max-width: 820px; }
+.tip { border-left-color: var(--green); }
+.warn { border-left-color: var(--amber); }
+.note b:first-child, .tip b:first-child, .warn b:first-child { margin-right: 4px; }
+.shot { margin: 18px 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); max-width: 860px; }
+.shot img { display: block; width: 100%; height: auto; }
+footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--border); margin-top: 64px; padding-top: 20px; }
+
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; gap: 0; }
+  aside { position: static; max-height: none; border-bottom: 1px solid var(--border); }
+  nav.top .links { display: none; }
+  main h1 { font-size: 32px; }
+}
+</style>
+</head>
+<body>
+<nav class="top">
+  <a class="brand" href="index.html"><img src="icon.png" alt=""> Titan <span>User guide</span></a>
+  <div class="links">
+    <a href="index.html">Home</a>
+    <a href="index.html#install">Download</a>
+    <a href="https://github.com/daceCS/Titan">Source</a>
+  </div>
+</nav>
+
+<div class="layout">
+<aside>
+  <b>Start here</b>
+  <a href="#install">Install</a>
+  <a href="#first">Your first program</a>
+  <a href="#workspace">Files and folders</a>
+  <b>The IDE</b>
+  <a href="#ide">Layout</a>
+  <a href="#toolbar">Toolbar and shortcuts</a>
+  <a href="#debug">Debugging</a>
+  <a href="#io">Input and output</a>
+  <b>Tools</b>
+  <a href="#tools">The Tools menu</a>
+  <a href="#bitmap">Bitmap Display</a>
+  <a href="#camera">Camera</a>
+  <a href="#other-tools">Other tools</a>
+  <b>Image recognition</b>
+  <a href="#recognizer">Teachable recognizer</a>
+  <a href="#person">Person detection (neural network)</a>
+  <a href="#own-model">Using your own model</a>
+  <b>AI</b>
+  <a href="#chat">AI Chat</a>
+  <a href="#mcp">Coding agents (MCP)</a>
+  <b>Reference</b>
+  <a href="#cli">Command line</a>
+  <a href="#memory">Memory layout</a>
+  <a href="#mmio">MMIO register map</a>
+  <a href="#syscalls">Syscalls</a>
+  <a href="#troubleshooting">Troubleshooting</a>
+</aside>
+
+<main>
+<h1>Titan user guide</h1>
+<p class="lead">Titan is a MARS-compatible MIPS32 assembler, simulator and IDE for macOS and Windows. It runs MARS
+programs unchanged, about 100 times faster, with a 1.7 GiB heap, MARS's tools, a webcam for image
+recognition, and coding agents built in. This guide covers everything in the app, from your first
+program to running a neural network in MIPS.</p>
+
+<!-- ============================================================ -->
+<h2 id="install">Install</h2>
+<h3>macOS (13.3 or later, Apple Silicon or Intel)</h3>
+<ol>
+  <li>Download <a href="https://github.com/daceCS/Titan/releases/latest/download/Titan-macOS.zip"><code>Titan-macOS.zip</code></a> and open it.</li>
+  <li>Drag <b>Titan.app</b> to <b>Applications</b> and open it.</li>
+</ol>
+<p>Titan needs no network and nothing else installed. The simulator runs inside the app and serves the IDE only
+to the app's own window.</p>
+
+<h3>Windows 10 and 11 (64-bit)</h3>
+<ol>
+  <li>Download <a href="https://github.com/daceCS/Titan/releases/latest/download/titan-windows.zip"><code>titan-windows.zip</code></a>, unzip it and double-click <code>titan.exe</code>.</li>
+  <li>Windows warns once that the program is unsigned: click <b>More info</b>, then <b>Run anyway</b>.</li>
+  <li>The IDE opens in your web browser. Keep the console window open while you work; close it to quit.</li>
+</ol>
+
+<h3>From source</h3>
+<pre><code>git clone https://github.com/daceCS/Titan.git && cd Titan
+make            <span class="c"># build/titan, the command-line tool and IDE server</span>
+make test       <span class="c"># regression tests</span>
+make app        <span class="c"># macOS: build/Titan.app (needs Swift / Xcode Command Line Tools)</span>
+make install    <span class="c"># macOS: copy it to /Applications</span></code></pre>
+<p>Without the app, <code>./build/titan gui</code> serves the same IDE in your browser.</p>
+
+<!-- ============================================================ -->
+<h2 id="first">Your first program</h2>
+<ol>
+  <li>Open Titan. The Explorer on the left lists your workspace; click <code>hello.asm</code>.</li>
+  <li>Press <b>Assemble</b> (<kbd>F3</kbd>). Errors, if any, are listed under Messages and marked in the gutter.</li>
+  <li>Press <b>Run</b> (<kbd>F5</kbd>). The output appears in <b>Run I/O</b> at the bottom.</li>
+</ol>
+<pre><code>        .data
+msg:    .asciiz "Hello, Titan!\n"
+        .text
+main:   li   $v0, 4          <span class="c"># print string</span>
+        la   $a0, msg
+        syscall
+        li   $v0, 10         <span class="c"># exit</span>
+        syscall</code></pre>
+<p>To make a new file use the file menu in the toolbar (<b>New</b>), then save with <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>S</kbd>.</p>
+
+<h2 id="workspace">Files and folders</h2>
+<ul>
+  <li>Your programs live in the <b>workspace</b>: <code>~/Documents/Titan</code> on macOS (or <code>~/Documents/MIPS</code>
+    if you used Titan before it was renamed) and <code>Documents\Titan</code> on Windows.</li>
+  <li>On first launch, and after each update, Titan copies its examples into the workspace. It only adds missing
+    files: your own files are never overwritten.</li>
+  <li><b>File ▸ Open Folder…</b> or <b>Open File…</b> switches to another folder. Titan remembers it next time.
+    <b>File ▸ Show Workspace in Finder</b> opens the folder on macOS.</li>
+  <li>The open folder is also the program's working directory: file syscalls (13–16) open paths relative to it.</li>
+  <li>The IDE reads and writes only inside the open folder, and the server answers only its own page.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="ide">The IDE</h2>
+<div class="shot"><img src="screenshot.png" alt="The Titan IDE: editor, Execute view, registers and Run I/O" loading="lazy"></div>
+<table>
+  <tr><th>Area</th><th>What it does</th></tr>
+  <tr><td>Activity bar</td><td>The icons on the far left: <b>Explorer</b> (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>B</kbd>), <b>AI Chat</b> and <b>Execute</b>.</td></tr>
+  <tr><td>Explorer</td><td>Every <code>.asm</code>/<code>.s</code> file in the open folder and its subfolders.</td></tr>
+  <tr><td><b>Edit</b> tab</td><td>Syntax-highlighted editor. Assembly errors are listed under Messages and marked in the gutter.</td></tr>
+  <tr><td><b>Execute</b> tab</td><td>The text segment (address, machine code, basic instruction, source line) and a data-segment viewer.
+    Click the <b>Bkpt</b> column to set a breakpoint; double-click a row to jump to its source line.</td></tr>
+  <tr><td>Data segment viewer</td><td>Hex, decimal, ASCII or float. Shortcuts for <code>.data</code>, the heap, <code>$gp</code>,
+    <code>$sp</code>, <code>.kdata</code> and <code>.text</code>; or type any address, register or label.</td></tr>
+  <tr><td>Registers</td><td><b>Registers</b>, <b>Coproc 1</b> (float and double views) and <b>Coproc 0</b>. Values changed by the last step are highlighted.</td></tr>
+  <tr><td>Run I/O</td><td>Program output, and an input line for the read syscalls and keyboard polling.</td></tr>
+  <tr><td>Status bar</td><td>Run state, instructions executed and the current speed in MIPS (millions of instructions per second).</td></tr>
+</table>
+
+<h3 id="toolbar">Toolbar and keyboard shortcuts</h3>
+<table>
+  <tr><th>Button</th><th>Key</th><th>What it does</th></tr>
+  <tr><td>Save</td><td><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>S</kbd></td><td>Save the open file</td></tr>
+  <tr><td>Assemble</td><td><kbd>F3</kbd></td><td>Assemble the open file and show the Execute view</td></tr>
+  <tr><td>Run</td><td><kbd>F5</kbd></td><td>Run until the program exits, hits a breakpoint or is paused</td></tr>
+  <tr><td>Step</td><td><kbd>F7</kbd></td><td>Execute one instruction</td></tr>
+  <tr><td>Backstep</td><td><kbd>F8</kbd></td><td>Undo the last instruction</td></tr>
+  <tr><td>Pause</td><td><kbd>F9</kbd></td><td>Pause a running program</td></tr>
+  <tr><td>Reset</td><td><kbd>F12</kbd></td><td>Reset memory and registers to their state after assembly</td></tr>
+  <tr><td>AI Chat</td><td><kbd>⌃</kbd><kbd>⌘</kbd><kbd>I</kbd> (Mac app)</td><td>Open the AI Chat panel</td></tr>
+</table>
+<p>Next to the buttons:</p>
+<ul>
+  <li><b>Speed</b>: <i>max</i>, or 1000 down to 2 instructions per second to watch a program run.</li>
+  <li><b>Args</b>: program arguments, passed in <code>$a0</code> (count) and <code>$a1</code> (array of string pointers), like MARS's <code>pa</code>.</li>
+  <li><b>main</b>: start at the label <code>main</code> instead of the first instruction (MARS's <code>sm</code>).</li>
+  <li><b>delayed br.</b>: delayed branching (MARS's <code>db</code>).</li>
+  <li><b>backstep</b>: record history so Backstep works (see below).</li>
+</ul>
+
+<h3 id="debug">Debugging</h3>
+<ul>
+  <li><b>Breakpoints</b>: click the Bkpt column in the Execute view. Run stops before that instruction.</li>
+  <li><b>Step</b> and <b>Backstep</b> move one instruction forward or back. Backstep undoes registers, the FPU, HI/LO,
+    memory stores and the buffers filled by read syscalls, for the last 2,000 instructions.</li>
+  <li>Recording history slows a run to about 80–260 million instructions per second, so a Run records only its first
+    100 million instructions and then continues at full speed without history.</li>
+</ul>
+<div class="tip"><b>Tip:</b> untick <b>backstep</b> for long or heavy programs (games, image recognition, LLMs): they then run at
+full speed, about a billion instructions per second, from the start.</div>
+<p>Exceptions (overflow, address errors, traps, <code>break</code>) jump to your <code>.ktext</code> handler at
+<code>0x80000180</code> if you have one; otherwise Titan prints a MARS-style error and stops on the faulting line.</p>
+
+<h3 id="io">Input and output</h3>
+<ul>
+  <li>Print syscalls write to <b>Run I/O</b>. Read syscalls (5, 6, 7, 8, 12) wait for you to type a line in Run I/O and press Enter.</li>
+  <li>Programs can also poll the keyboard without waiting: bit 0 of <code>0xffff0000</code> is 1 when a character is waiting, and
+    <code>0xffff0004</code> returns it. Without the Keyboard and Display MMIO tool open, characters come from the Run I/O input line.</li>
+  <li>Dialog syscalls (50–59) fall back to Run I/O.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="tools">The Tools menu</h2>
+<p>As in MARS, each tool opens as a movable window that follows the program while it runs. Drag a window by its title bar;
+<b>Reset</b> clears its counters.</p>
+
+<h3 id="bitmap">Bitmap Display</h3>
+<p>Draws a block of memory as pixels: one word per unit, <code>0x00RRGGBB</code>, row by row from the base address.</p>
+<ul>
+  <li>Set <b>Unit width/height</b> (1–32 screen pixels per unit), <b>Display width/height</b> (64 to 4096) and the <b>Base address</b>.
+    The program sees <i>display width ÷ unit width</i> units per row.</li>
+  <li>Example: unit 4 × 4, display 256 × 256 is a 64 × 64 picture; unit 4 × 4, display 384 × 384 is 96 × 96.</li>
+  <li>The display is <b>clickable</b>: each mouse click is queued for the program (see <a href="#mmio">MMIO</a>,
+    <code>0xffff0020</code>–<code>0xffff002c</code>). <code>examples/bitmap_buttons.asm</code> draws buttons you can click.</li>
+  <li><code>examples/bitmap.asm</code> and <code>examples/hires.asm</code> (a 2048 × 1024 picture) are demos.</li>
+</ul>
+
+<h3 id="camera">Camera</h3>
+<p>The Camera tool puts frames from your webcam, or from a picture file, into MIPS memory, so programs can do image recognition.</p>
+<ol>
+  <li>Open <b>Tools ▸ Camera</b> and press <b>Start camera</b>. The first time, macOS asks for camera permission: click <b>OK</b>.
+    (No webcam? Click <b>Use an image…</b> and pick a picture.)</li>
+  <li>Choose the <b>Frame size</b> (square: 16, 32, 64, 96, 128, 256 or 512 pixels), <b>Frames/s</b> (1 to 30) and whether to <b>Mirror</b> it.
+    The tool crops the centre square of the picture and scales it to that size. The preview shows exactly what the program receives.</li>
+  <li>Your program reads frames through four registers:</li>
+</ol>
+<table>
+  <tr><th>Address</th><th>Register</th><th>Meaning</th></tr>
+  <tr><td><code>0xffff0030</code></td><td>Control (read)</td><td>Reading it copies the newest frame, if there is a new one, to the frame address and returns bit 0 = 1.
+    Bit 1 is 1 while the camera is streaming.</td></tr>
+  <tr><td><code>0xffff0034</code></td><td>Width</td><td>Frame width in pixels</td></tr>
+  <tr><td><code>0xffff0038</code></td><td>Height</td><td>Frame height in pixels</td></tr>
+  <tr><td><code>0xffff003c</code></td><td>Frame address (read/write)</td><td>Where frames go. Default <code>0x10010000</code>, the Bitmap Display's default base,
+    so the Bitmap Display shows the live picture with no code at all.</td></tr>
+</table>
+<p>Each pixel is one word, <code>0x00RRGGBB</code>, row by row: exactly the Bitmap Display's format. A minimal frame loop:</p>
+<pre><code>        .eqv CAM_CTRL 0xffff0030
+        .eqv CAM_ADDR 0xffff003c
+        .data
+frame:  .space 65536                 <span class="c"># room for 128 x 128 pixels</span>
+        .text
+main:   la   $t0, frame
+        sw   $t0, CAM_ADDR           <span class="c"># deliver frames here</span>
+wait:   lw   $t0, CAM_CTRL           <span class="c"># copies a new frame, if any</span>
+        andi $t0, $t0, 1
+        beqz $t0, wait
+        <span class="c"># ... a new frame is in 'frame': analyse it ...</span>
+        j    wait</code></pre>
+<div class="note"><b>Note:</b> frames are copied only when the program reads <code>0xffff0030</code>, so a frame never changes while you
+are analysing it. These copies are not recorded for Backstep. Poll in a loop as above rather than with the sleep syscall
+(see <a href="#troubleshooting">Troubleshooting</a>).</div>
+
+<h3 id="other-tools">Other tools</h3>
+<table>
+  <tr><th>Tool</th><th>What it shows</th></tr>
+  <tr><td>Keyboard and Display MMIO Simulator</td><td>A display for characters written to <code>0xffff000c</code> and a keyboard for <code>0xffff0004</code>. Demo: <code>echo.asm</code>.</td></tr>
+  <tr><td>Instruction Counter</td><td>R-, I- and J-type instruction counts.</td></tr>
+  <tr><td>Instruction Statistics</td><td>ALU, jump, branch, memory and other instructions.</td></tr>
+  <tr><td>Data Cache Simulator</td><td>Hit and miss rates for a configurable cache (placement, replacement, blocks, block size). Demo: <code>cache.asm</code>.</td></tr>
+  <tr><td>Memory Reference Visualization</td><td>A heat map of the memory the program reads and writes.</td></tr>
+  <tr><td>BHT Simulator</td><td>A branch history table with 1- or 2-bit predictors.</td></tr>
+  <tr><td>Floating Point Representation</td><td>IEEE 754 single precision, bit by bit; edit an FPU register while the program is stopped.</td></tr>
+  <tr><td>Digital Lab Sim</td><td>Two seven-segment displays and a hex keypad. Demo: <code>keypad.asm</code>.</td></tr>
+</table>
+<p>Tools that count every instruction (counter, statistics, cache, memory map, BHT) make the program run in traced mode, which is slower.</p>
+
+<!-- ============================================================ -->
+<h2 id="recognizer">Image recognition: the teachable recognizer</h2>
+<p><code>examples/camera.asm</code> learns to tell things apart from a few examples you show it, like a small "teachable machine".</p>
+<ol>
+  <li>Open <b>Tools ▸ Camera</b> (64 × 64 frames) and press <b>Start camera</b>.</li>
+  <li>Optional: open the <b>Bitmap Display</b> with unit 4 × 4, display 256 × 256, base <code>0x10010000</code> to watch.</li>
+  <li>Open <code>camera.asm</code>, Assemble and Run. In Run I/O, name up to four things (press Enter on an empty line to finish).</li>
+  <li>Hold up the first thing, type <code>1</code> and press Enter: it saves that picture as an example. Do the same for the others.
+    Teach each thing two or three times, from different angles.</li>
+  <li>From then on it prints <code>I see: …</code> whenever the answer changes, and draws a coloured bar in the class's colour.
+    Type <code>r</code> to forget everything, <code>q</code> to quit.</li>
+</ol>
+<p><b>How it works:</b> each frame is split into an 8 × 8 grid; the average red, green and blue of each square make a
+192-number fingerprint. Recognising means finding the saved fingerprint closest to the current one (nearest neighbour,
+sum of absolute differences). It tells things apart by colour and layout, not shape, so keep the background and lighting steady.</p>
+
+<h2 id="person">Image recognition: person detection (a neural network)</h2>
+<p><code>examples/person_detect.asm</code> runs a real convolutional neural network, entirely in MIPS integer instructions:
+TensorFlow Lite Micro's person-detection model, which answers "is there a person in the picture?".</p>
+<table>
+  <tr><th></th><th></th></tr>
+  <tr><td>Model</td><td>MobileNet V1 0.25, int8, from <a href="https://github.com/tensorflow/tflite-micro/tree/main/tensorflow/lite/micro/examples/person_detection">TensorFlow Lite Micro</a> (Apache 2.0)</td></tr>
+  <tr><td>Input</td><td>96 × 96 grayscale</td></tr>
+  <tr><td>Size</td><td>29 layers, 243 KB of weights (<code>person_detect.bin</code>), 7.2 million multiply-adds per picture</td></tr>
+  <tr><td>Speed</td><td>about 122 million MIPS instructions per picture: roughly 0.12 s at full speed (8 pictures a second)</td></tr>
+  <tr><td>Accuracy</td><td>bit-for-bit identical to TensorFlow Lite: it uses the same fixed-point arithmetic as TensorFlow Lite's reference kernels</td></tr>
+</table>
+<h3>Run it on the camera</h3>
+<ol>
+  <li>Make sure <code>person_detect.bin</code> is in the open folder (it is copied into the workspace with the examples).</li>
+  <li>Open <code>person_detect.asm</code> and <b>untick backstep</b>.</li>
+  <li><b>Tools ▸ Camera</b>: frame size <b>96 × 96</b>, <b>Start camera</b>.</li>
+  <li>Optional: <b>Bitmap Display</b> with unit 4 × 4, display <b>384 × 384</b>, base <code>0x10010000</code>.</li>
+  <li>Assemble and Run. It prints <code>PERSON detected (94%)</code> or <code>no person (12%)</code> when the answer changes,
+    and draws the score as a bar under the picture: green for a person, red otherwise.</li>
+</ol>
+<h3>Run it on one picture</h3>
+<pre><code>titan nc person_detect.asm pa picture.raw    <span class="c"># 96 x 96 grayscale bytes (9,216 bytes)</span>
+<span class="c"># Loading person_detect.bin</span>
+<span class="c"># Model loaded: 29 layers, 242956 bytes</span>
+<span class="c"># logits: -112 110</span>
+<span class="c"># person score: 94%</span></code></pre>
+<p>A second argument gives another model file. In the IDE, put the arguments in the <b>Args</b> box.</p>
+<h3>How the MIPS network works</h3>
+<ul>
+  <li><code>person_detect.bin</code> is a list of layers of three kinds: convolution, depthwise convolution and average pooling.
+    Each carries its weights (int8), biases (int32), and per-channel fixed-point multipliers and shifts.</li>
+  <li>Each convolution adds up <i>(input + input offset) × weight</i> over its window into a 32-bit sum, then scales the sum
+    back to 8 bits with the multiplier (<code>mbqm</code>, TensorFlow Lite's <i>MultiplyByQuantizedMultiplier</i>), adds the output
+    offset and clamps (ReLU6). Two buffers alternate as each layer's input and output.</li>
+  <li>The two final numbers (logits) become a probability with a softmax, computed on the FPU.</li>
+</ul>
+<p><code>make test</code> checks the MIPS logits for TensorFlow Lite Micro's two test pictures against TensorFlow Lite's.</p>
+
+<h3 id="own-model">Using your own model</h3>
+<p><code>tools/export_person_detect.py</code> turns a <code>.tflite</code> file into the <code>.bin</code> format. It supports int8 models
+built from <code>CONV_2D</code>, <code>DEPTHWISE_CONV_2D</code> and <code>AVERAGE_POOL_2D</code> layers (plus a final reshape and softmax)
+with a 96 × 96 × 1 input: other MobileNet V1 variants trained for two classes work as they are.</p>
+<pre><code>pip install numpy tflite
+python3 tools/export_person_detect.py my_model.tflite my_model.bin
+titan nc person_detect.asm pa picture.raw my_model.bin</code></pre>
+<p>The script also holds a NumPy reference of the integer inference, handy for checking a change to the MIPS code.</p>
+
+<!-- ============================================================ -->
+<h2 id="chat">AI Chat</h2>
+<p>Click the speech-bubble icon in the activity bar (in the Mac app also <b>View ▸ AI Chat</b>, <kbd>⌃</kbd><kbd>⌘</kbd><kbd>I</kbd>) and choose a coding agent.
+Titan runs your own copy of the agent with your own sign-in.</p>
+<table>
+  <tr><th>Agent</th><th>Program</th><th>Account</th><th>Path override</th></tr>
+  <tr><td>Claude Code</td><td><code>claude</code></td><td>Claude</td><td><code>TITAN_CLAUDE</code></td></tr>
+  <tr><td>Codex</td><td><code>codex</code></td><td>ChatGPT / OpenAI</td><td><code>TITAN_CODEX</code></td></tr>
+  <tr><td>Antigravity (Google)</td><td><code>agy</code></td><td>Google</td><td><code>TITAN_ANTIGRAVITY</code></td></tr>
+  <tr><td>Gemini CLI</td><td><code>gemini</code></td><td>Gemini API key or Enterprise</td><td><code>TITAN_GEMINI</code></td></tr>
+  <tr><td>GitHub Copilot</td><td><code>copilot</code></td><td>GitHub Copilot</td><td><code>TITAN_COPILOT</code></td></tr>
+  <tr><td>Cursor</td><td><code>cursor-agent</code></td><td>Cursor</td><td><code>TITAN_CURSOR</code></td></tr>
+  <tr><td>OpenCode</td><td><code>opencode</code></td><td>ChatGPT, Claude, Copilot, Gemini and more</td><td><code>TITAN_OPENCODE</code></td></tr>
+</table>
+<ul>
+  <li>Ask it to write, run or debug a program. It works in the open window: files it writes open in the editor, and you watch it assemble,
+    run and step in the Execute view, registers and Run I/O.</li>
+  <li>Each step it took is listed in the chat; click one to see what the simulator returned. <b>Stop</b> ends the reply; <b>+</b> starts a new chat.</li>
+  <li>Unsaved edits are saved before each message so the agent sees them.</li>
+  <li>If an agent isn't installed, the panel shows the install and sign-in commands with Copy buttons. Titan looks in <code>PATH</code>,
+    <code>~/.local/bin</code>, Homebrew, nvm, bun and app bundles.</li>
+  <li>The built-in chat is not in the Windows build yet; use MCP below instead.</li>
+</ul>
+
+<h2 id="mcp">Coding agents (MCP)</h2>
+<p><code>titan mcp</code> is a <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server, so any coding agent can assemble, run and debug
+MIPS programs. In the Mac app, <b>File ▸ Connect Coding Agents…</b> shows the exact commands with Copy buttons.</p>
+<pre><code><span class="c"># Claude Code</span>
+claude mcp add --scope user titan -- /Applications/Titan.app/Contents/MacOS/titan-engine mcp
+<span class="c"># Codex</span>
+codex mcp add titan -- /Applications/Titan.app/Contents/MacOS/titan-engine mcp
+<span class="c"># Gemini CLI</span>
+gemini mcp add -s user --trust titan /Applications/Titan.app/Contents/MacOS/titan-engine mcp</code></pre>
+<p>If the IDE is open, the agent works in that window, and you see what it does. Otherwise the server runs a simulator of its own.
+Tools: <code>get_workspace</code>, <code>read_file</code>, <code>write_file</code>, <code>open_folder</code>, <code>assemble</code>, <code>run</code>
+(with input and a time limit), <code>step</code>, <code>send_input</code>, <code>pause</code>, <code>reset</code>, <code>backstep</code>,
+<code>get_state</code>, <code>read_memory</code> and <code>set_breakpoints</code>.</p>
+
+<!-- ============================================================ -->
+<h2 id="cli">Command line</h2>
+<p>The same simulator works without the IDE: <code>build/titan</code>, <code>titan.exe</code> on Windows, or
+<code>/Applications/Titan.app/Contents/MacOS/titan-engine</code>. Options use MARS's spelling; a leading <code>-</code> also works.</p>
+<pre><code>titan nc sm program.asm                  <span class="c"># run, starting at main</span>
+titan nc program.asm pa arg1 arg2        <span class="c"># program arguments in $a0/$a1</span>
+titan nc ic stats program.asm            <span class="c"># instruction count and MIPS rate</span>
+titan nc program.asm '$t0' '$v0' dec     <span class="c"># print registers at exit</span>
+titan nc a dump .text HexText out.txt program.asm
+titan gui [port] [file.asm] [--no-open]  <span class="c"># the IDE in your browser</span>
+titan mcp                                <span class="c"># MCP server for coding agents</span>
+titan h                                  <span class="c"># all options</span></code></pre>
+<table>
+  <tr><th>Option</th><th>Meaning</th></tr>
+  <tr><td><code>a</code></td><td>assemble only</td></tr>
+  <tr><td><code>sm</code></td><td>start at the label <code>main</code></td></tr>
+  <tr><td><code>db</code> / <code>smc</code> / <code>np</code></td><td>delayed branching / self-modifying code / no pseudo-instructions</td></tr>
+  <tr><td><code>nc</code></td><td>no banner</td></tr>
+  <tr><td><code>ic</code>, <code>stats</code></td><td>instruction count; count, time and MIPS rate</td></tr>
+  <tr><td><code>&lt;n&gt;</code></td><td>stop after at most <i>n</i> instructions</td></tr>
+  <tr><td><code>$reg</code>, <code>hex</code> | <code>dec</code></td><td>print registers when the program ends</td></tr>
+  <tr><td><code>dump &lt;segment&gt; &lt;format&gt; &lt;file&gt;</code></td><td>write memory after assembly (<code>HexText</code>, <code>BinaryText</code>, <code>Binary</code>)</td></tr>
+  <tr><td><code>ae&lt;n&gt;</code>, <code>se&lt;n&gt;</code></td><td>exit code on assembly / simulation error</td></tr>
+  <tr><td><code>pa</code></td><td>everything after it is passed to the program</td></tr>
+</table>
+
+<h2 id="memory">Memory layout</h2>
+<table>
+  <tr><th>Address</th><th>Segment</th></tr>
+  <tr><td><code>0x00400000</code></td><td><code>.text</code> (code)</td></tr>
+  <tr><td><code>0x10000000</code></td><td>global data (<code>.extern</code>); <code>$gp</code> = <code>0x10008000</code></td></tr>
+  <tr><td><code>0x10010000</code></td><td><code>.data</code>, and the Bitmap Display and Camera default</td></tr>
+  <tr><td><code>0x10040000</code></td><td>heap (<code>sbrk</code>), up to about 1.7 GiB (MARS: 4 MiB)</td></tr>
+  <tr><td><code>0x7fffeffc</code></td><td>initial <code>$sp</code>, stack grows down</td></tr>
+  <tr><td><code>0x80000000</code></td><td><code>.ktext</code>; exception handler at <code>0x80000180</code></td></tr>
+  <tr><td><code>0x90000000</code></td><td><code>.kdata</code></td></tr>
+  <tr><td><code>0xffff0000</code></td><td>memory-mapped I/O (below)</td></tr>
+</table>
+
+<h2 id="mmio">MMIO register map</h2>
+<table>
+  <tr><th>Address</th><th>Device</th><th>Meaning</th></tr>
+  <tr><td><code>0xffff0000</code></td><td>Keyboard</td><td>Receiver control: bit 0 = 1 when a character is waiting</td></tr>
+  <tr><td><code>0xffff0004</code></td><td>Keyboard</td><td>Receiver data: the character</td></tr>
+  <tr><td><code>0xffff0008</code></td><td>Display</td><td>Transmitter control: always ready</td></tr>
+  <tr><td><code>0xffff000c</code></td><td>Display</td><td>Transmitter data: write a character to print it</td></tr>
+  <tr><td><code>0xffff0010</code></td><td>Digital Lab Sim</td><td>Right seven-segment display (one bit per segment); <code>0xffff0011</code> the left one</td></tr>
+  <tr><td><code>0xffff0012</code></td><td>Digital Lab Sim</td><td>Keypad row to scan (1, 2, 4 or 8)</td></tr>
+  <tr><td><code>0xffff0014</code></td><td>Digital Lab Sim</td><td>Key in that row: <code>(1 &lt;&lt; (4 + column)) | (1 &lt;&lt; row)</code>, or 0</td></tr>
+  <tr><td><code>0xffff0020</code></td><td>Bitmap clicks</td><td>Bit 0 = 1 when a click is queued; write 0 to consume it</td></tr>
+  <tr><td><code>0xffff0024</code></td><td>Bitmap clicks</td><td>Unit X of the queued click</td></tr>
+  <tr><td><code>0xffff0028</code></td><td>Bitmap clicks</td><td>Unit Y of the queued click</td></tr>
+  <tr><td><code>0xffff002c</code></td><td>Bitmap clicks</td><td>Button: 1 left, 2 right, 3 middle</td></tr>
+  <tr><td><code>0xffff0030</code></td><td>Camera</td><td>Read: copies a new frame (bit 0 = 1); bit 1 = streaming</td></tr>
+  <tr><td><code>0xffff0034</code></td><td>Camera</td><td>Frame width</td></tr>
+  <tr><td><code>0xffff0038</code></td><td>Camera</td><td>Frame height</td></tr>
+  <tr><td><code>0xffff003c</code></td><td>Camera</td><td>Frame address (default <code>0x10010000</code>)</td></tr>
+</table>
+
+<h2 id="syscalls">Syscalls</h2>
+<p>Put the number in <code>$v0</code>, arguments in <code>$a0</code>–<code>$a3</code> (or <code>$f12</code>), then <code>syscall</code>.</p>
+<table>
+  <tr><th>$v0</th><th>Service</th><th>$v0</th><th>Service</th></tr>
+  <tr><td>1</td><td>print int</td><td>13</td><td>open file (<code>$a0</code> path, <code>$a1</code> flags) → fd</td></tr>
+  <tr><td>2 / 3</td><td>print float / double</td><td>14</td><td>read file (<code>$a0</code> fd, <code>$a1</code> buffer, <code>$a2</code> max) → count</td></tr>
+  <tr><td>4</td><td>print string</td><td>15</td><td>write file</td></tr>
+  <tr><td>5</td><td>read int</td><td>16</td><td>close file</td></tr>
+  <tr><td>6 / 7</td><td>read float / double</td><td>17</td><td>exit with value</td></tr>
+  <tr><td>8</td><td>read string (<code>$a0</code> buffer, <code>$a1</code> length)</td><td>30</td><td>time in ms (<code>$a0</code> low, <code>$a1</code> high)</td></tr>
+  <tr><td>9</td><td>sbrk (allocate <code>$a0</code> bytes)</td><td>31, 33</td><td>MIDI out (silent; 33 waits for the note)</td></tr>
+  <tr><td>10</td><td>exit</td><td>32</td><td>sleep <code>$a0</code> ms</td></tr>
+  <tr><td>11</td><td>print char</td><td>34–36</td><td>print hex / binary / unsigned</td></tr>
+  <tr><td>12</td><td>read char</td><td>40–44</td><td>random numbers (exactly as <code>java.util.Random</code>)</td></tr>
+  <tr><td></td><td></td><td>50–59</td><td>dialogs (fall back to Run I/O)</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="troubleshooting">Troubleshooting</h2>
+<h3>"Cannot open the model file"</h3>
+<p><code>person_detect.asm</code> looks for <code>person_detect.bin</code> in the open folder, then in an <code>examples</code> folder inside it.
+<b>File ▸ Open Folder…</b> shows which folder is open; open your workspace or the folder that holds the <code>.bin</code>.</p>
+<h3>The camera does not start</h3>
+<ul>
+  <li>On macOS, allow Titan in <b>System Settings ▸ Privacy &amp; Security ▸ Camera</b>, then quit and reopen Titan.</li>
+  <li>Close other apps that are using the camera.</li>
+  <li>Without a webcam, use <b>Use an image…</b> in the Camera tool.</li>
+</ul>
+<h3>"Waiting for the camera..." and nothing happens</h3>
+<p>The Camera tool must be open with the camera (or an image) on. Its info line counts the frames sent.</p>
+<h3>The IDE stops responding while my program runs</h3>
+<p>A loop that calls the sleep syscall (32) can make the IDE unresponsive. Poll a register in a loop instead (as in the
+<a href="#camera">Camera example</a>), or lower the run speed.</p>
+<h3>My program is slow</h3>
+<p>Untick <b>backstep</b> and close tools that count instructions (counter, statistics, cache, memory map, BHT). Titan then runs about
+a billion instructions per second.</p>
+<h3>The Bitmap Display looks sheared</h3>
+<p>The display's width in units (display width ÷ unit width) must match the width your program draws. For a 96-pixel camera frame use
+unit 4 and display 384.</p>
+<h3>Windows says the app is unsafe</h3>
+<p>Titan is not signed. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+
+<footer>Titan is a clean reimplementation of MARS's behaviour; MARS was written by Pete Sanderson and Kenneth Vollmar (MIT license).
+The person-detection model is from TensorFlow Lite Micro (Apache 2.0). <a href="https://github.com/daceCS/Titan">Source on GitHub</a>.</footer>
+</main>
+</div>
+</body>
+</html>
