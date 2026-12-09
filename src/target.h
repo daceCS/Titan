@@ -51,6 +51,7 @@ enum class TargetKind { Mips, Board, Isa };
 struct TargetInfo {
   std::string id;    // "mips", "rp2040", "rv32"
   TargetKind kind = TargetKind::Mips;
+  std::string source;  // the board file it came from; "" when built in
   std::string name;  // "MIPS32 (MARS-compatible)"
   std::string isa;
   bool littleEndian = true;
@@ -107,6 +108,26 @@ class Target {
 // Registry. Targets register themselves in target.cpp.
 std::vector<TargetInfo> listTargets();  // MIPS, then the boards, then the instruction sets
 const char* targetKindName(TargetKind k);  // "mips", "board", "isa"
+
+// Board files: boards described in JSON (README.md, "Board files"), built on one of the
+// instruction-set targets. They are read from boardDirs(): ~/.titan/boards, then the
+// current folder's boards/. Loaded boards appear in listTargets() and makeTarget().
+std::vector<std::string> boardDirs();
+// Reads every *.json in boardDirs(), replacing the boards read before. Returns the
+// problems found, as "file: what is wrong"; a file with a problem is skipped.
+std::vector<std::string> reloadBoardFiles();
+// A target (built in or from a file) as a board file, to start a new one from; "" for none.
+std::string boardFileJson(const std::string& id);
+// What a board file can name, for the IDE's board form: each base with its CPUs and features.
+std::string boardOptionsJson();
+// Checks a board file and writes it as <id>.json into ~/.titan/boards (or the current
+// folder's boards/ when inFolder), then reloads. replaceId: the board being edited, whose
+// file is replaced. Returns "" or what is wrong.
+std::string saveBoardFile(const std::string& text, bool inFolder, const std::string& replaceId, std::string* savedPath);
+std::string deleteBoardFile(const std::string& id);  // a board from a file; "" or the error
+// Checks a board file's text without loading it. Returns "" (and, in summary, the board as
+// Titan reads it) or what is wrong.
+std::string checkBoardFile(const std::string& text, std::string* summary);
 std::unique_ptr<Target> makeTarget(const std::string& id);  // nullptr if unknown
 constexpr const char* kDefaultTarget = "mips";
 // A `target: <id>` comment in the first lines of a source file selects its machine.

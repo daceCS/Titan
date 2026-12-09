@@ -6,15 +6,22 @@
 #include <keystone/keystone.h>
 #include <unicorn/unicorn.h>
 
+#include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "json.h"
 #include "lineasm.h"
 #include "rv32asm.h"
 
@@ -40,7 +47,11 @@ struct ArchDef {
   TargetKind kind = TargetKind::Isa;
   std::string id, name, isa, boardId, boardName, boardDesc;
   std::string chip;         // the CPU, as named in errors: "Cortex-M0+ (ARMv6-M)"
-  std::vector<int> forbid;  // Capstone instruction groups this board's CPU does not have
+  std::string base;         // the instruction-set target it builds on: "thumb"
+  std::string cpuName;      // the CPU as a board file names it: "cortex-m0" (see cpusFor)
+  std::vector<std::string> lacks;  // features the CPU lacks, by name (see featuresFor)
+  std::vector<int> forbid;  // ... as Capstone instruction groups
+  std::string source;       // the board file it came from; "" when built in
   uint32_t clockHz;
   uc_arch ucArch;
   int ucMode;
@@ -102,6 +113,136 @@ std::vector<UcReg> x86Regs() {
           {"eip", UC_X86_REG_EIP, 32, "special"}, {"eflags", UC_X86_REG_EFLAGS, 32, "special"}};
 }
 
+// ---- Names a board file uses for CPUs and for the instruction groups a chip lacks.
+// Each instruction-set target (its id is a board file's "base") has its own lists.
+
+struct NamedCpu {
+  const char* id;    // as written in a board file: "cortex-m4"
+  const char* name;  // as shown: "Cortex-M4"
+  int model;         // Unicorn's CPU model
+};
+
+const std::vector<NamedCpu>& cpusFor(const std::string& base) {
+  static const std::vector<NamedCpu> thumb = {
+      {"cortex-m0", "Cortex-M0/M0+", UC_CPU_ARM_CORTEX_M0}, {"cortex-m3", "Cortex-M3", UC_CPU_ARM_CORTEX_M3},
+      {"cortex-m4", "Cortex-M4", UC_CPU_ARM_CORTEX_M4},     {"cortex-m7", "Cortex-M7", UC_CPU_ARM_CORTEX_M7},
+      {"cortex-m33", "Cortex-M33", UC_CPU_ARM_CORTEX_M33}};
+  static const std::vector<NamedCpu> arm = {
+      {"arm926", "ARM926", UC_CPU_ARM_926},         {"arm946", "ARM946", UC_CPU_ARM_946},
+      {"arm1026", "ARM1026", UC_CPU_ARM_1026},      {"arm1136", "ARM1136", UC_CPU_ARM_1136},
+      {"arm1176", "ARM1176", UC_CPU_ARM_1176},      {"arm11mpcore", "ARM11 MPCore", UC_CPU_ARM_11MPCORE},
+      {"cortex-r5", "Cortex-R5", UC_CPU_ARM_CORTEX_R5}, {"cortex-r5f", "Cortex-R5F", UC_CPU_ARM_CORTEX_R5F},
+      {"cortex-a7", "Cortex-A7", UC_CPU_ARM_CORTEX_A7}, {"cortex-a8", "Cortex-A8", UC_CPU_ARM_CORTEX_A8},
+      {"cortex-a9", "Cortex-A9", UC_CPU_ARM_CORTEX_A9}, {"cortex-a15", "Cortex-A15", UC_CPU_ARM_CORTEX_A15},
+      {"sa1100", "StrongARM SA-1100", UC_CPU_ARM_SA1100}, {"pxa270", "XScale PXA270", UC_CPU_ARM_PXA270},
+      {"max", "ARM (max)", UC_CPU_ARM_MAX}};
+  static const std::vector<NamedCpu> a64 = {{"cortex-a53", "Cortex-A53", UC_CPU_ARM64_A53},
+                                            {"cortex-a57", "Cortex-A57", UC_CPU_ARM64_A57},
+                                            {"cortex-a72", "Cortex-A72", UC_CPU_ARM64_A72},
+                                            {"max", "ARM64 (max)", UC_CPU_ARM64_MAX}};
+  static const std::vector<NamedCpu> x86 = {
+      {"486", "486", UC_CPU_X86_486},           {"pentium", "Pentium", UC_CPU_X86_PENTIUM},
+      {"pentium2", "Pentium II", UC_CPU_X86_PENTIUM2}, {"pentium3", "Pentium III", UC_CPU_X86_PENTIUM3},
+      {"athlon", "Athlon", UC_CPU_X86_ATHLON},  {"coreduo", "Core Duo", UC_CPU_X86_COREDUO},
+      {"core2duo", "Core 2 Duo", UC_CPU_X86_CORE2DUO}, {"atom-n270", "Atom N270", UC_CPU_X86_N270},
+      {"nehalem", "Nehalem", UC_CPU_X86_NEHALEM}, {"sandybridge", "Sandy Bridge", UC_CPU_X86_SANDYBRIDGE},
+      {"haswell", "Haswell", UC_CPU_X86_HASWELL}, {"skylake", "Skylake", UC_CPU_X86_SKYLAKE_CLIENT},
+      {"icelake", "Ice Lake", UC_CPU_X86_ICELAKE_CLIENT}, {"epyc", "EPYC", UC_CPU_X86_EPYC},
+      {"epyc-rome", "EPYC Rome", UC_CPU_X86_EPYC_ROME}};
+  static const std::vector<NamedCpu> rv = {{"any", "RV32 (any)", UC_CPU_RISCV32_ANY},
+                                           {"base32", "RV32 base", UC_CPU_RISCV32_BASE32},
+                                           {"sifive-e31", "SiFive E31", UC_CPU_RISCV32_SIFIVE_E31},
+                                           {"sifive-u34", "SiFive U34", UC_CPU_RISCV32_SIFIVE_U34}};
+  static const std::vector<NamedCpu> none;
+  if (base == "thumb") return thumb;
+  if (base == "arm") return arm;
+  if (base == "aarch64") return a64;
+  if (base == "x86") return x86;
+  if (base == "rv32") return rv;
+  return none;
+}
+
+struct NamedFeature {
+  const char* id;    // as written in "lacks": "fpu"
+  const char* what;  // shown in the IDE
+  std::vector<int> groups;  // Capstone instruction groups it stands for
+};
+
+const std::vector<NamedFeature>& featuresFor(const std::string& base) {
+  static const std::vector<NamedFeature> arm = {
+      {"thumb2", "32-bit Thumb-2 instructions (movw, cbz, it, .w forms); ARMv6-M has only bl, mrs, msr and barriers", {ARM_GRP_THUMB2}},
+      {"dsp", "DSP extension (saturating, SIMD and packing instructions)", {ARM_GRP_THUMB2DSP, ARM_GRP_T2EXTRACTPACK}},
+      {"divide", "hardware divide (sdiv, udiv)", {ARM_GRP_DIVIDE}},
+      {"fpu", "floating point (VFP)", {ARM_GRP_VFP2, ARM_GRP_VFP3, ARM_GRP_VFP4, ARM_GRP_DPVFP, ARM_GRP_FPARMV8}},
+      {"fpu-double", "double-precision floating point", {ARM_GRP_DPVFP}},
+      {"vfpv3", "VFPv3 and later (VFPv2 only)", {ARM_GRP_VFP3, ARM_GRP_VFP4, ARM_GRP_FPARMV8}},
+      {"neon", "NEON (Advanced SIMD)", {ARM_GRP_NEON}},
+      {"crypto", "crypto extension", {ARM_GRP_CRYPTO}},
+      {"crc", "CRC32 instructions", {ARM_GRP_CRC}},
+      {"armv6t2", "ARMv6T2 additions (movw, movt, bit fields, rbit, mls)", {ARM_GRP_V6T2}},
+      {"armv7", "ARMv7 additions (barriers, multiprocessing)", {ARM_GRP_V7, ARM_GRP_DATABARRIER, ARM_GRP_MULTPRO}},
+      {"armv8", "ARMv8 AArch32 additions", {ARM_GRP_V8, ARM_GRP_FPARMV8, ARM_GRP_CRYPTO, ARM_GRP_CRC}},
+      {"trustzone", "TrustZone (smc)", {ARM_GRP_TRUSTZONE}},
+      {"virtualization", "virtualization extension (hvc, eret)", {ARM_GRP_VIRTUALIZATION}}};
+  static const std::vector<NamedFeature> a64 = {
+      {"fpu", "floating point", {ARM64_GRP_FPARMV8}},
+      {"neon", "NEON (Advanced SIMD)", {ARM64_GRP_NEON}},
+      {"crc", "CRC32 instructions", {ARM64_GRP_CRC}},
+      {"crypto", "crypto extension (AES, SHA, SM4)",
+       {ARM64_GRP_CRYPTO, ARM64_GRP_AES, ARM64_GRP_SHA2, ARM64_GRP_SHA3, ARM64_GRP_SM4}},
+      {"lse", "atomics (LSE)", {ARM64_GRP_LSE}},
+      {"armv8.1", "ARMv8.1-A additions (LSE atomics, RDM)", {ARM64_GRP_V8_1A, ARM64_GRP_LSE, ARM64_GRP_RDM}},
+      {"armv8.2", "ARMv8.2-A additions (half-precision, dot product)", {ARM64_GRP_FULLFP16, ARM64_GRP_DOTPROD}},
+      {"armv8.3", "ARMv8.3-A additions (pointer authentication, RCpc)", {ARM64_GRP_V8_3A, ARM64_GRP_PAC, ARM64_GRP_RCPC}},
+      {"armv8.4", "ARMv8.4-A additions", {ARM64_GRP_V8_4A}},
+      {"sve", "SVE and SVE2",
+       {ARM64_GRP_SVE, ARM64_GRP_SVE2, ARM64_GRP_SVE2AES, ARM64_GRP_SVE2BitPerm, ARM64_GRP_SVE2SHA3, ARM64_GRP_SVE2SM4}},
+      {"sme", "SME", {ARM64_GRP_SME, ARM64_GRP_SMEF64, ARM64_GRP_SMEI64}},
+      {"matmul", "matrix multiply", {ARM64_GRP_MatMulFP32, ARM64_GRP_MatMulFP64, ARM64_GRP_MatMulInt8}}};
+  static const std::vector<NamedFeature> x86 = {
+      {"fpu", "x87 floating point", {X86_GRP_FPU}},
+      {"cmov", "cmov (Pentium Pro and later)", {X86_GRP_CMOV}},
+      {"mmx", "MMX", {X86_GRP_MMX}},
+      {"3dnow", "3DNow!", {X86_GRP_3DNOW}},
+      {"sse", "SSE", {X86_GRP_SSE1}},
+      {"sse2", "SSE2", {X86_GRP_SSE2}},
+      {"sse3", "SSE3 and SSSE3", {X86_GRP_SSE3, X86_GRP_SSSE3}},
+      {"sse4", "SSE4.1, SSE4.2 and SSE4a", {X86_GRP_SSE41, X86_GRP_SSE42, X86_GRP_SSE4A}},
+      {"avx", "AVX", {X86_GRP_AVX}},
+      {"avx2", "AVX2", {X86_GRP_AVX2}},
+      {"avx512", "AVX-512",
+       {X86_GRP_AVX512, X86_GRP_BWI, X86_GRP_CDI, X86_GRP_DQI, X86_GRP_ERI, X86_GRP_PFI, X86_GRP_VLX}},
+      {"fma", "FMA3 and FMA4", {X86_GRP_FMA, X86_GRP_FMA4}},
+      {"aes", "AES-NI and PCLMUL", {X86_GRP_AES, X86_GRP_PCLMUL}},
+      {"sha", "SHA extensions", {X86_GRP_SHA}},
+      {"bmi", "BMI1 and BMI2", {X86_GRP_BMI, X86_GRP_BMI2}},
+      {"f16c", "F16C", {X86_GRP_F16C}},
+      {"adx", "ADX", {X86_GRP_ADX}},
+      {"tsx", "TSX (HLE, RTM)", {X86_GRP_HLE, X86_GRP_RTM}}};
+  static const std::vector<NamedFeature> rv = {
+      {"m", "M: multiply and divide", {RISCV_GRP_HASSTDEXTM}},
+      {"a", "A: atomics", {RISCV_GRP_HASSTDEXTA}},
+      {"f", "F: single-precision floating point", {RISCV_GRP_HASSTDEXTF}},
+      {"d", "D: double-precision floating point", {RISCV_GRP_HASSTDEXTD}},
+      {"c", "C: compressed instructions", {RISCV_GRP_HASSTDEXTC}}};
+  static const std::vector<NamedFeature> none;
+  if (base == "thumb" || base == "arm") return arm;
+  if (base == "aarch64") return a64;
+  if (base == "x86") return x86;
+  if (base == "rv32") return rv;
+  return none;
+}
+
+// The Capstone groups for a list of feature names (unknown names are skipped: board files
+// are checked before this is used).
+std::vector<int> featureGroups(const std::string& base, const std::vector<std::string>& lacks) {
+  std::vector<int> g;
+  for (const auto& name : lacks)
+    for (const auto& f : featuresFor(base))
+      if (name == f.id) g.insert(g.end(), f.groups.begin(), f.groups.end());
+  return g;
+}
+
 // The machines. Boards model a real chip: only its memory exists, flash is read-only,
 // SRAM cannot be executed from where the chip forbids it, and instructions the CPU lacks
 // (`forbid`, Capstone instruction groups) are refused. Instruction sets (TargetKind::Isa)
@@ -112,14 +253,13 @@ const std::vector<ArchDef>& archs() {
     std::vector<ArchDef> a;
     const uint32_t kIsaRam = 0x40000000;  // 1 GiB
     // Everything a board's chip may lack, by Capstone group.
-    const std::vector<int> kNoFpu = {ARM_GRP_VFP2, ARM_GRP_VFP3, ARM_GRP_VFP4, ARM_GRP_DPVFP, ARM_GRP_FPARMV8,
-                                     ARM_GRP_NEON, ARM_GRP_CRYPTO, ARM_GRP_CRC, ARM_GRP_V8};
 
     // ---- ARM Thumb (M-profile)
     ArchDef thumb{};
     thumb.comments = {"@", "//", ";"};
     thumb.instrAlign = 2;
     thumb.isa = "ARMv8-M Thumb-2 (with DSP and FPU)";
+    thumb.base = "thumb";
     thumb.ucArch = UC_ARCH_ARM; thumb.ucMode = UC_MODE_THUMB | UC_MODE_MCLASS;
     thumb.assembler = Asm::Keystone; thumb.ksArch = KS_ARCH_ARM; thumb.ksMode = KS_MODE_THUMB; thumb.ksNasm = false;
     thumb.csArch = CS_ARCH_ARM; thumb.csMode = CS_MODE_THUMB | CS_MODE_MCLASS;
@@ -137,11 +277,10 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "stm32f103"; d.boardName = "STM32F103 (Blue Pill class)";
       d.boardDesc = "256 KB flash at 0x08000000 (read-only), 64 KB SRAM at 0x20000000, 72 MHz. Cortex-M3: Thumb-2, no DSP or floating point.";
       d.clockHz = 72000000;
-      d.cpuModel = UC_CPU_ARM_CORTEX_M3;
+      d.cpuModel = UC_CPU_ARM_CORTEX_M3; d.cpuName = "cortex-m3";
       d.regions = {{"Flash", 0x08000000, 0x40000, true, false, true}, {"SRAM", 0x20000000, 0x10000, true, true, false}, ppb};
       d.textBase = 0x08000000; d.dataBase = 0x20000000; d.stackTop = 0x20010000;
-      d.forbid = kNoFpu;
-      d.forbid.insert(d.forbid.end(), {ARM_GRP_THUMB2DSP, ARM_GRP_T2EXTRACTPACK});
+      d.lacks = {"dsp", "fpu", "neon", "armv8"};
       a.push_back(d);
     }
     {  // Raspberry Pi Pico: Cortex-M0+, Thumb-1 plus bl, the barriers and mrs/msr
@@ -151,11 +290,10 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "pico"; d.boardName = "Raspberry Pi Pico";
       d.boardDesc = "2 MB flash at 0x10000000 (read-only), 264 KB SRAM at 0x20000000, 125 MHz. Cortex-M0+: 16-bit Thumb only (no movw/movt, cbz, it or .w forms).";
       d.clockHz = 125000000;
-      d.cpuModel = UC_CPU_ARM_CORTEX_M0;
+      d.cpuModel = UC_CPU_ARM_CORTEX_M0; d.cpuName = "cortex-m0";
       d.regions = {{"Flash (XIP)", 0x10000000, 0x200000, true, false, true}, {"SRAM", 0x20000000, 0x42000, true, true, false}, ppb};
       d.textBase = 0x10000000; d.dataBase = 0x20000000; d.stackTop = 0x20042000;
-      d.forbid = kNoFpu;
-      d.forbid.insert(d.forbid.end(), {ARM_GRP_THUMB2, ARM_GRP_THUMB2DSP, ARM_GRP_T2EXTRACTPACK});
+      d.lacks = {"thumb2", "dsp", "fpu", "neon", "armv8"};
       a.push_back(d);
     }
     {  // Thumb on its own
@@ -165,7 +303,7 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "none"; d.boardName = "No board";
       d.boardDesc = "1 GiB of memory from 0x0, readable, writable and executable; the most capable M-profile core (Cortex-M33: DSP, FPU).";
       d.clockHz = 0;
-      d.cpuModel = UC_CPU_ARM_CORTEX_M33;
+      d.cpuModel = UC_CPU_ARM_CORTEX_M33; d.cpuName = "cortex-m33";
       d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}, ppb};
       d.textBase = 0x08000000; d.dataBase = 0x20000000; d.stackTop = kIsaRam;
       a.push_back(d);
@@ -175,6 +313,7 @@ const std::vector<ArchDef>& archs() {
     ArchDef arm{};
     arm.comments = {"@", "//", ";"};
     arm.instrAlign = 4;
+    arm.base = "arm";
     arm.ucArch = UC_ARCH_ARM; arm.ucMode = UC_MODE_ARM;
     arm.assembler = Asm::Keystone; arm.ksArch = KS_ARCH_ARM; arm.ksMode = KS_MODE_ARM; arm.ksNasm = false;
     arm.csArch = CS_ARCH_ARM; arm.csMode = CS_MODE_ARM;
@@ -188,12 +327,10 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "pi-zero"; d.boardName = "Raspberry Pi Zero (bare metal)";
       d.boardDesc = "16 MB RAM from 0x0; the kernel image loads at 0x8000 as on a real Pi; 1 GHz. ARMv6: no movw/movt, bit-field, divide or NEON instructions.";
       d.clockHz = 1000000000;
-      d.cpuModel = UC_CPU_ARM_1176;
+      d.cpuModel = UC_CPU_ARM_1176; d.cpuName = "arm1176";
       d.regions = {{"RAM", 0x0, 0x1000000, true, true, true}};
       d.textBase = 0x8000; d.dataBase = 0x100000; d.stackTop = 0xF00000;
-      d.forbid = {ARM_GRP_V6T2, ARM_GRP_V7, ARM_GRP_V8, ARM_GRP_DATABARRIER, ARM_GRP_DIVIDE, ARM_GRP_MULTPRO,
-                  ARM_GRP_VFP3, ARM_GRP_VFP4, ARM_GRP_FPARMV8, ARM_GRP_NEON, ARM_GRP_CRYPTO, ARM_GRP_CRC,
-                  ARM_GRP_VIRTUALIZATION};
+      d.lacks = {"armv6t2", "armv7", "armv8", "divide", "vfpv3", "neon", "virtualization"};
       a.push_back(d);
     }
     {  // A32 on its own
@@ -203,7 +340,7 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "none"; d.boardName = "No board";
       d.boardDesc = "1 GiB of memory from 0x0, readable, writable and executable; the most capable 32-bit ARM core (VFP and NEON).";
       d.clockHz = 0;
-      d.cpuModel = UC_CPU_ARM_MAX;
+      d.cpuModel = UC_CPU_ARM_MAX; d.cpuName = "max";
       d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}};
       d.textBase = 0x8000; d.dataBase = 0x100000; d.stackTop = kIsaRam;
       a.push_back(d);
@@ -213,6 +350,7 @@ const std::vector<ArchDef>& archs() {
     ArchDef a64{};
     a64.comments = {"@", "//", ";"};
     a64.instrAlign = 4;
+    a64.base = "aarch64";
     a64.ucArch = UC_ARCH_ARM64; a64.ucMode = UC_MODE_ARM;
     a64.assembler = Asm::Keystone; a64.ksArch = KS_ARCH_ARM64; a64.ksMode = KS_MODE_LITTLE_ENDIAN; a64.ksNasm = false;
     a64.csArch = CS_ARCH_ARM64; a64.csMode = CS_MODE_ARM;
@@ -226,13 +364,10 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "pi4"; d.boardName = "Raspberry Pi 4 (bare metal)";
       d.boardDesc = "64 MB RAM from 0x0; the kernel image loads at 0x80000 as on a real Pi; 1.5 GHz. ARMv8.0-A: no atomics (LSE), crypto or later extensions.";
       d.clockHz = 1500000000;
-      d.cpuModel = UC_CPU_ARM64_A72;
+      d.cpuModel = UC_CPU_ARM64_A72; d.cpuName = "cortex-a72";
       d.regions = {{"RAM", 0x0, 0x4000000, true, true, true}};
       d.textBase = 0x80000; d.dataBase = 0x200000; d.stackTop = 0x3F00000;
-      d.forbid = {ARM64_GRP_CRYPTO, ARM64_GRP_AES, ARM64_GRP_SHA2, ARM64_GRP_SHA3, ARM64_GRP_SM4, ARM64_GRP_LSE,
-                  ARM64_GRP_V8_1A, ARM64_GRP_V8_3A, ARM64_GRP_V8_4A, ARM64_GRP_RDM, ARM64_GRP_RCPC,
-                  ARM64_GRP_DOTPROD, ARM64_GRP_FULLFP16, ARM64_GRP_SVE, ARM64_GRP_SVE2, ARM64_GRP_SME,
-                  ARM64_GRP_MatMulFP32, ARM64_GRP_MatMulFP64, ARM64_GRP_MatMulInt8, ARM64_GRP_PAC};
+      d.lacks = {"crypto", "armv8.1", "armv8.2", "armv8.3", "armv8.4", "sve", "sme", "matmul"};
       a.push_back(d);
     }
     {  // A64 on its own
@@ -242,7 +377,7 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "none"; d.boardName = "No board";
       d.boardDesc = "1 GiB of memory from 0x0 (addresses are 32-bit), readable, writable and executable; the most capable ARM64 core.";
       d.clockHz = 0;
-      d.cpuModel = UC_CPU_ARM64_MAX;
+      d.cpuModel = UC_CPU_ARM64_MAX; d.cpuName = "max";
       d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}};
       d.textBase = 0x80000; d.dataBase = 0x200000; d.stackTop = kIsaRam;
       a.push_back(d);
@@ -258,7 +393,8 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "none"; d.boardName = "No board";
       d.boardDesc = "1 GiB of flat memory from 0x0, readable, writable and executable; code at 0x08048000; no segmentation or paging.";
       d.clockHz = 0;
-      d.ucArch = UC_ARCH_X86; d.ucMode = UC_MODE_32; d.cpuModel = UC_CPU_X86_EPYC_ROME;
+      d.ucArch = UC_ARCH_X86; d.ucMode = UC_MODE_32; d.cpuModel = UC_CPU_X86_EPYC_ROME; d.cpuName = "epyc-rome";
+      d.base = "x86";
       d.assembler = Asm::Keystone; d.ksArch = KS_ARCH_X86; d.ksMode = KS_MODE_32; d.ksNasm = true;
       d.csArch = CS_ARCH_X86; d.csMode = CS_MODE_32;
       d.regions = {{"Memory", 0x0, kIsaRam, true, true, true}};
@@ -274,6 +410,7 @@ const std::vector<ArchDef>& archs() {
     rv.comments = {"#", "//", ";"};
     rv.instrAlign = 4;
     rv.isa = "RV32IM";
+    rv.base = "rv32";
     rv.ucArch = UC_ARCH_RISCV; rv.ucMode = UC_MODE_RISCV32;
     rv.assembler = Asm::Rv32; rv.ksArch = KS_ARCH_MAX; rv.ksMode = 0; rv.ksNasm = false;
     rv.csArch = CS_ARCH_RISCV; rv.csMode = CS_MODE_RISCV32 | CS_MODE_RISCVC;
@@ -287,7 +424,8 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "esp32-c3"; d.boardName = "ESP32-C3";
       d.boardDesc = "Instruction bus at 0x42000000 (read-only, 8 MB), 384 KB data RAM at 0x3FC80000 (not executable), 160 MHz.";
       d.clockHz = 160000000;
-      d.cpuModel = UC_CPU_RISCV32_SIFIVE_E31;  // RV32IMAC, the closest Unicorn has
+      d.cpuModel = UC_CPU_RISCV32_SIFIVE_E31; d.cpuName = "sifive-e31";  // RV32IMAC, the closest Unicorn has
+      d.lacks = {"a", "f", "d"};
       d.regions = {{"IROM", 0x42000000, 0x800000, true, false, true}, {"DRAM", 0x3FC80000, 0x60000, true, true, false}};
       d.textBase = 0x42000000; d.dataBase = 0x3FC80000; d.stackTop = 0x3FCE0000;
       a.push_back(d);
@@ -299,11 +437,12 @@ const std::vector<ArchDef>& archs() {
       d.boardId = "none"; d.boardName = "No board";
       d.boardDesc = "1 GiB of memory at 0x80000000, readable, writable and executable.";
       d.clockHz = 0;
-      d.cpuModel = UC_CPU_RISCV32_ANY;
+      d.cpuModel = UC_CPU_RISCV32_ANY; d.cpuName = "any";
       d.regions = {{"Memory", 0x80000000, kIsaRam, true, true, true}};
       d.textBase = 0x80000000; d.dataBase = 0x80100000; d.stackTop = 0x80000000u + kIsaRam;
       a.push_back(d);
     }
+    for (auto& d : a) d.forbid = featureGroups(d.base, d.lacks);
     return a;
   }();
   return v;
@@ -391,6 +530,7 @@ class UnicornTarget : public Target {
   explicit UnicornTarget(const ArchDef& d) : d_(d) {
     info_.id = d.id;
     info_.kind = d.kind;
+    info_.source = d.source;
     info_.name = d.name;
     info_.isa = d.isa;
     info_.littleEndian = true;
@@ -1037,14 +1177,458 @@ class UnicornTarget : public Target {
   IoHooks* hooks_ = nullptr;
 };
 
+// ---------------------------------------------------------------- board files
+// A board file (JSON) describes a board built on one of the instruction-set targets: its
+// CPU, the features that CPU lacks, its memory map, where code, data and the stack go, and
+// its clock. See README.md, "Board files". Loaded boards behave exactly like built-in ones.
+
+namespace {
+
+std::mutex g_boardsMu;
+std::vector<ArchDef> g_userBoards;
+
+const ArchDef* builtIn(const std::string& id) {
+  for (const auto& d : archs())
+    if (d.id == id) return &d;
+  return nullptr;
+}
+
+const ArchDef* baseArch(const std::string& base) {
+  const ArchDef* d = builtIn(base);
+  return d && d->kind == TargetKind::Isa ? d : nullptr;
+}
+
+// A short instruction-set label for a board on `base`.
+std::string isaLabel(const std::string& base) {
+  if (base == "thumb") return "ARM Thumb";
+  if (base == "arm") return "ARM A32";
+  if (base == "aarch64") return "ARM A64";
+  if (base == "x86") return "IA-32";
+  return "RV32IM";
+}
+
+std::string hexText(uint64_t v) {
+  char b[24];
+  snprintf(b, sizeof b, "0x%08llX", static_cast<unsigned long long>(v));
+  return b;
+}
+
+// Sizes are written the way people write them: "64K", "2M", "1G"; else in hex.
+std::string sizeText(uint64_t n) {
+  if (n && n % (1ull << 30) == 0) return std::to_string(n >> 30) + "G";
+  if (n && n % (1ull << 20) == 0) return std::to_string(n >> 20) + "M";
+  if (n && n % 1024 == 0) return std::to_string(n >> 10) + "K";
+  return hexText(n);
+}
+
+// An address: a number, or a string in hex ("0x20000000") or decimal.
+bool parseAddr(const json::J& v, uint64_t& out) {
+  if (v.t == json::J::Num) {
+    if (v.n < 0 || v.n != static_cast<double>(static_cast<uint64_t>(v.n))) return false;
+    out = static_cast<uint64_t>(v.n);
+    return true;
+  }
+  if (v.t != json::J::Str || v.s.empty()) return false;
+  std::string s;
+  for (char c : v.s)
+    if (c != '_') s += c;  // 0x2000_0000
+  char* end = nullptr;
+  errno = 0;
+  unsigned long long n = strtoull(s.c_str(), &end, 0);
+  if (errno || end == s.c_str() || *end) return false;
+  out = n;
+  return true;
+}
+
+// A size: like an address, or with a K, M or G suffix ("264K").
+bool parseSize(const json::J& v, uint64_t& out) {
+  if (v.t == json::J::Str && !v.s.empty()) {
+    char last = static_cast<char>(toupper(static_cast<unsigned char>(v.s.back())));
+    int shift = last == 'K' ? 10 : last == 'M' ? 20 : last == 'G' ? 30 : 0;
+    if (shift) {
+      json::J num = json::J::str(v.s.substr(0, v.s.size() - 1));
+      uint64_t n = 0;
+      if (!parseAddr(num, n) || n > (1ull << 34)) return false;
+      out = n << shift;
+      return true;
+    }
+  }
+  return parseAddr(v, out);
+}
+
+bool validId(const std::string& id) {
+  if (id.empty() || id.size() > 32 || !(islower(static_cast<unsigned char>(id[0])) || isdigit(static_cast<unsigned char>(id[0]))))
+    return false;
+  for (char c : id)
+    if (!(islower(static_cast<unsigned char>(c)) || isdigit(static_cast<unsigned char>(c)) || c == '-' || c == '_')) return false;
+  return true;
+}
+
+// Builds a board from a board file. Returns "" or what is wrong with it.
+std::string boardFromJson(const json::J& j, ArchDef& d) {
+  using json::J;
+  if (j.t != J::Obj) return "a board file is a JSON object ({ ... })";
+  static const char* const kKeys[] = {"id", "name", "description", "base", "cpu", "clockMHz",
+                                      "memory", "code", "data", "stack", "lacks"};
+  for (const auto& kv : j.o) {
+    bool known = false;
+    for (const char* k : kKeys) known = known || kv.first == k;
+    if (!known) return "unknown field \"" + kv.first + "\" (fields: id, name, description, base, cpu, clockMHz, memory, code, data, stack, lacks)";
+  }
+  const std::string id = j["id"].strOr("");
+  if (!validId(id)) return "\"id\" must be 1 to 32 lower-case letters, digits, '-' or '_', starting with a letter or digit";
+  if (id == "mips" || builtIn(id)) return "\"id\": '" + id + "' is a built-in target; choose another id";
+  const std::string name = j["name"].strOr("");
+  if (name.empty()) return "\"name\" is missing (the name shown in the Target menu)";
+  const std::string base = j["base"].strOr("");
+  const ArchDef* b = baseArch(base);
+  if (!b) return "\"base\" must be one of thumb, arm, aarch64, x86, rv32 (the instruction set the board is built on)";
+
+  d = *b;
+  d.kind = TargetKind::Board;
+  d.id = id;
+  d.boardId = id;
+  d.name = name;
+  d.boardName = name;
+
+  // CPU
+  const auto& cpus = cpusFor(base);
+  std::string cpu = j["cpu"].strOr(b->cpuName);
+  const NamedCpu* nc = nullptr;
+  for (const auto& c : cpus)
+    if (cpu == c.id) nc = &c;
+  if (!nc) {
+    std::string list;
+    for (const auto& c : cpus) list += (list.empty() ? "" : ", ") + std::string(c.id);
+    return "\"cpu\": '" + cpu + "' is not a " + base + " CPU (one of: " + list + ")";
+  }
+  d.cpuName = nc->id;
+  d.cpuModel = nc->model;
+  d.chip = nc->name;
+
+  // Features the CPU lacks
+  d.lacks.clear();
+  const J& lacks = j["lacks"];
+  if (lacks.t != J::Null && lacks.t != J::Arr) return "\"lacks\" must be a list, like [\"fpu\", \"dsp\"]";
+  for (const auto& v : lacks.a) {
+    bool ok = false;
+    for (const auto& f : featuresFor(base)) ok = ok || v.strOr("") == f.id;
+    if (!ok) {
+      std::string list;
+      for (const auto& f : featuresFor(base)) list += (list.empty() ? "" : ", ") + std::string(f.id);
+      return "\"lacks\": '" + v.strOr("?") + "' is not a " + base + " feature (one of: " + list + ")";
+    }
+    d.lacks.push_back(v.s);
+  }
+  d.forbid = featureGroups(base, d.lacks);
+  d.isa = isaLabel(base);
+  if (!d.lacks.empty()) {
+    d.isa += " without";
+    for (size_t i = 0; i < d.lacks.size(); i++) d.isa += (i ? ", " : " ") + d.lacks[i];
+  }
+
+  // Clock
+  const J& clk = j["clockMHz"];
+  d.clockHz = 0;
+  if (clk.t != J::Null) {
+    if (clk.t != J::Num || !(clk.n > 0) || clk.n > 100000) return "\"clockMHz\" must be a number of MHz, like 125";
+    d.clockHz = static_cast<uint32_t>(clk.n * 1e6 + 0.5);
+  }
+
+  // Memory
+  const J& mem = j["memory"];
+  if (mem.t != J::Arr || mem.a.empty()) return "\"memory\" must list the board's memory regions";
+  if (mem.a.size() > 16) return "\"memory\": at most 16 regions";
+  d.regions.clear();
+  uint64_t total = 0;
+  for (size_t i = 0; i < mem.a.size(); i++) {
+    const J& r = mem.a[i];
+    std::string at = "\"memory\" region " + std::to_string(i + 1);
+    if (r.t != J::Obj) return at + " must be an object with name, base, size and access";
+    for (const auto& kv : r.o)
+      if (kv.first != "name" && kv.first != "base" && kv.first != "size" && kv.first != "access")
+        return at + ": unknown field \"" + kv.first + "\" (fields: name, base, size, access)";
+    MemRegion m;
+    m.name = r["name"].strOr("");
+    if (m.name.empty()) return at + ": \"name\" is missing";
+    at = "\"memory\" region '" + m.name + "'";
+    uint64_t rb = 0, rs = 0;
+    if (!parseAddr(r["base"], rb)) return at + ": \"base\" must be an address, like \"0x20000000\"";
+    if (!parseSize(r["size"], rs) || rs == 0) return at + ": \"size\" must be a size, like \"264K\", \"2M\" or \"0x42000\"";
+    if (rb % 4096 || rs % 4096) return at + ": base and size must be multiples of 4 KB (0x1000)";
+    if (rb + rs > (1ull << 32)) return at + ": it ends past 4 GiB (addresses are 32-bit)";
+    std::string acc = r["access"].strOr("");
+    if (acc.empty() || acc.find_first_not_of("rwx") != std::string::npos)
+      return at + ": \"access\" must be letters from rwx, like \"rx\" for flash or \"rw\" for RAM";
+    m.base = static_cast<uint32_t>(rb);
+    m.size = static_cast<uint32_t>(rs);
+    m.read = acc.find('r') != std::string::npos;
+    m.write = acc.find('w') != std::string::npos;
+    m.exec = acc.find('x') != std::string::npos;
+    total += rs;
+    d.regions.push_back(m);
+  }
+  if (total > (2ull << 30)) return "\"memory\": at most 2 GiB in all";
+  if (base == "thumb") {  // every Cortex-M has it; see archs()
+    for (const auto& r : b->regions)
+      if (r.name == "Private Peripheral Bus") d.regions.push_back(r);
+  }
+  for (size_t i = 0; i < d.regions.size(); i++)
+    for (size_t k = i + 1; k < d.regions.size(); k++) {
+      const MemRegion &p = d.regions[i], &q = d.regions[k];
+      if (static_cast<uint64_t>(p.base) < static_cast<uint64_t>(q.base) + q.size &&
+          static_cast<uint64_t>(q.base) < static_cast<uint64_t>(p.base) + p.size)
+        return "\"memory\": '" + p.name + "' and '" + q.name + "' overlap" +
+               (q.name == "Private Peripheral Bus" ? " (Cortex-M boards always have the Private Peripheral Bus at 0xE0000000)" : "");
+    }
+  auto within = [&](uint64_t a, uint64_t n, bool needExec, bool needWrite) -> const MemRegion* {
+    for (const auto& r : d.regions)
+      if (a >= r.base && a + n <= static_cast<uint64_t>(r.base) + r.size && (!needExec || r.exec) && (!needWrite || r.write))
+        return &r;
+    return nullptr;
+  };
+
+  // Where code, data and the stack go: by default the first executable region, the first
+  // writable region that is not executable (else any writable one), and the top of that.
+  const MemRegion* codeR = nullptr;
+  const MemRegion* dataR = nullptr;
+  for (const auto& r : d.regions)
+    if (r.exec && !codeR) codeR = &r;
+  for (const auto& r : d.regions)
+    if (r.write && !r.exec && !dataR && r.name != "Private Peripheral Bus") dataR = &r;
+  for (const auto& r : d.regions)
+    if (r.write && !dataR && r.name != "Private Peripheral Bus") dataR = &r;
+  uint64_t code = codeR ? codeR->base : 0, data = dataR ? dataR->base : 0, stack = 0;
+  if (j.get("code") && !parseAddr(j["code"], code)) return "\"code\" must be an address";
+  if (j.get("data") && !parseAddr(j["data"], data)) return "\"data\" must be an address";
+  if (!within(code, b->instrAlign, true, false))
+    return codeR || j.get("code") ? "\"code\" (" + hexText(code) + ") must be inside a region with x access"
+                                  : "\"memory\" needs a region with x access for the code";
+  if (code % b->instrAlign) return "\"code\" must be a multiple of " + std::to_string(b->instrAlign);
+  if (!within(data, 1, false, false)) return "\"data\" (" + hexText(data) + ") must be inside a memory region";
+  const MemRegion* dr = within(data, 1, false, true);
+  if (dr) stack = static_cast<uint64_t>(dr->base) + dr->size;
+  else if (dataR) stack = static_cast<uint64_t>(dataR->base) + dataR->size;
+  if (j.get("stack") && !parseAddr(j["stack"], stack)) return "\"stack\" must be an address";
+  if (stack < 16 || !within(stack - 16, 16, false, true))
+    return "\"stack\" (" + hexText(stack) + ", the initial stack pointer) must be the top of, or inside, a region with w access";
+  if (stack % 16) return "\"stack\" must be a multiple of 16";
+  d.textBase = static_cast<uint32_t>(code);
+  d.dataBase = static_cast<uint32_t>(data);
+  d.stackTop = static_cast<uint32_t>(stack);
+
+  // Description: as given, or made from the memory map and clock.
+  d.boardDesc = j["description"].strOr("");
+  if (d.boardDesc.empty()) {
+    for (const auto& r : d.regions) {
+      if (r.name == "Private Peripheral Bus") continue;
+      if (!d.boardDesc.empty()) d.boardDesc += ", ";
+      d.boardDesc += r.name + " " + sizeText(r.size) + " at " + hexText(r.base) +
+                     (!r.write ? " (read-only)" : !r.exec ? " (no execute)" : "");
+    }
+    d.boardDesc += std::string(d.clockHz ? ", " + std::to_string(d.clockHz / 1000000) + " MHz" : "") + ". " + d.chip + ".";
+  }
+  return "";
+}
+
+json::J boardToJson(const ArchDef& d) {
+  using json::J;
+  J j = J::obj();
+  j.set("id", J::str(d.id));
+  j.set("name", J::str(d.name));
+  j.set("description", J::str(d.boardDesc));
+  j.set("base", J::str(d.base));
+  j.set("cpu", J::str(d.cpuName));
+  if (d.clockHz) j.set("clockMHz", J::num(d.clockHz / 1e6));
+  J mem = J::arr();
+  for (const auto& r : d.regions) {
+    if (d.base == "thumb" && r.name == "Private Peripheral Bus") continue;  // added to every Cortex-M board
+    J m = J::obj();
+    m.set("name", J::str(r.name));
+    m.set("base", J::str(hexText(r.base)));
+    m.set("size", J::str(sizeText(r.size)));
+    m.set("access", J::str(std::string(r.read ? "r" : "") + (r.write ? "w" : "") + (r.exec ? "x" : "")));
+    mem.push(m);
+  }
+  j.set("memory", mem);
+  j.set("code", J::str(hexText(d.textBase)));
+  j.set("data", J::str(hexText(d.dataBase)));
+  j.set("stack", J::str(hexText(d.stackTop)));
+  J lacks = J::arr();
+  for (const auto& l : d.lacks) lacks.push(J::str(l));
+  j.set("lacks", lacks);
+  return j;
+}
+
+bool readFile(const std::filesystem::path& p, std::string& out) {
+  std::ifstream in(p, std::ios::binary);
+  if (!in) return false;
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  out = ss.str();
+  return true;
+}
+
+std::vector<ArchDef> userBoards() {
+  std::lock_guard<std::mutex> lk(g_boardsMu);
+  return g_userBoards;
+}
+
+}  // namespace
+
+std::vector<std::string> reloadBoardFiles() {
+  namespace fs = std::filesystem;
+  std::vector<std::string> problems;
+  std::vector<ArchDef> boards;
+  for (const auto& dir : boardDirs()) {
+    std::error_code ec;
+    fs::path dp = fs::u8path(dir);
+    if (!fs::is_directory(dp, ec)) continue;
+    std::vector<fs::path> files;
+    for (const auto& e : fs::directory_iterator(dp, ec))
+      if (e.path().extension() == ".json") files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    for (const auto& f : files) {
+      const std::string where = f.u8string();
+      std::string text;
+      json::J j;
+      if (!readFile(f, text)) { problems.push_back(where + ": cannot read the file"); continue; }
+      if (!json::parseJson(text, j)) { problems.push_back(where + ": not valid JSON"); continue; }
+      ArchDef d;
+      std::string err = boardFromJson(j, d);
+      if (err.empty()) {
+        for (const auto& o : boards)
+          if (o.id == d.id) err = "\"id\": '" + d.id + "' is also defined in " + o.source;
+      }
+      if (!err.empty()) { problems.push_back(where + ": " + err); continue; }
+      d.source = where;
+      boards.push_back(d);
+    }
+  }
+  std::lock_guard<std::mutex> lk(g_boardsMu);
+  g_userBoards = boards;
+  return problems;
+}
+
+std::string boardFileJson(const std::string& id) {
+  if (const ArchDef* d = builtIn(id)) return json::toText(boardToJson(*d), 2);
+  for (const auto& d : userBoards())
+    if (d.id == id) return json::toText(boardToJson(d), 2);
+  return "";
+}
+
+std::string boardOptionsJson() {
+  using json::J;
+  J bases = J::arr();
+  for (const char* base : {"thumb", "arm", "aarch64", "x86", "rv32"}) {
+    const ArchDef* b = baseArch(base);
+    if (!b) continue;
+    J o = J::obj();
+    o.set("id", J::str(base));
+    o.set("name", J::str(b->name));
+    o.set("cpu", J::str(b->cpuName));
+    J cpus = J::arr();
+    for (const auto& c : cpusFor(base)) {
+      J cj = J::obj();
+      cj.set("id", J::str(c.id));
+      cj.set("name", J::str(c.name));
+      cpus.push(cj);
+    }
+    o.set("cpus", cpus);
+    J feats = J::arr();
+    for (const auto& f : featuresFor(base)) {
+      J fj = J::obj();
+      fj.set("id", J::str(f.id));
+      fj.set("what", J::str(f.what));
+      feats.push(fj);
+    }
+    o.set("features", feats);
+    o.set("instrAlign", J::num(b->instrAlign));
+    bases.push(o);
+  }
+  J dirs = J::arr();
+  for (const auto& d : boardDirs()) dirs.push(J::str(d));
+  J out = J::obj();
+  out.set("bases", bases);
+  out.set("dirs", dirs);
+  return json::toText(out);
+}
+
+std::string saveBoardFile(const std::string& text, bool inFolder, const std::string& replaceId, std::string* savedPath) {
+  namespace fs = std::filesystem;
+  json::J j;
+  if (!json::parseJson(text, j)) return "not valid JSON";
+  ArchDef d;
+  std::string err = boardFromJson(j, d);
+  if (!err.empty()) return err;
+  const ArchDef* old = nullptr;
+  std::vector<ArchDef> current = userBoards();
+  for (const auto& o : current) {
+    if (o.id == replaceId) old = &o;
+    if (o.id == d.id && o.id != replaceId) return "a board with the id '" + d.id + "' already exists (" + o.source + ")";
+  }
+  auto dirs = boardDirs();
+  if (dirs.size() < 2) return "no folder for board files";
+  fs::path dir = fs::u8path(dirs[inFolder ? 1 : 0]);
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  fs::path file = dir / fs::u8path(d.id + ".json");
+  {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    if (!out) return "cannot write " + file.u8string();
+    out << json::toText(j, 2) << "\n";
+    if (!out) return "cannot write " + file.u8string();
+  }
+  if (old && fs::u8path(old->source) != file) fs::remove(fs::u8path(old->source), ec);  // renamed or moved
+  if (savedPath) *savedPath = file.u8string();
+  reloadBoardFiles();
+  return "";
+}
+
+std::string deleteBoardFile(const std::string& id) {
+  for (const auto& d : userBoards())
+    if (d.id == id) {
+      std::error_code ec;
+      if (!std::filesystem::remove(std::filesystem::u8path(d.source), ec)) return "cannot delete " + d.source;
+      reloadBoardFiles();
+      return "";
+    }
+  return builtIn(id) ? "'" + id + "' is built in; only boards from board files can be deleted" : "no board '" + id + "'";
+}
+
+std::string checkBoardFile(const std::string& text, std::string* summary) {
+  json::J j;
+  if (!json::parseJson(text, j)) return "not valid JSON";
+  ArchDef d;
+  std::string err = boardFromJson(j, d);
+  if (!err.empty()) return err;
+  if (summary) {
+    std::string s = d.id + ": " + d.name + "\n  CPU: " + d.chip + " (" + d.base + " instruction set)";
+    if (!d.lacks.empty()) {
+      s += ", without";
+      for (size_t i = 0; i < d.lacks.size(); i++) s += (i ? ", " : " ") + d.lacks[i];
+    }
+    if (d.clockHz) s += "\n  Clock: " + std::to_string(d.clockHz / 1e6).substr(0, std::to_string(d.clockHz / 1e6).find('.')) + " MHz";
+    for (const auto& r : d.regions)
+      s += "\n  " + r.name + ": " + sizeText(r.size) + " at " + hexText(r.base) + " (" + (r.read ? "r" : "") + (r.write ? "w" : "") +
+           (r.exec ? "x" : "") + ")";
+    s += "\n  Code at " + hexText(d.textBase) + ", data at " + hexText(d.dataBase) + ", stack pointer " + hexText(d.stackTop);
+    *summary = s;
+  }
+  return "";
+}
+
 std::vector<TargetInfo> unicornTargetInfos() {
   std::vector<TargetInfo> v;
   for (const auto& d : archs()) v.push_back(UnicornTarget(d).info());
+  for (const auto& d : userBoards()) v.push_back(UnicornTarget(d).info());
   return v;
 }
 
 std::unique_ptr<Target> makeUnicornTarget(const std::string& id) {
   for (const auto& d : archs())
+    if (d.id == id) return std::unique_ptr<Target>(new UnicornTarget(d));
+  for (const auto& d : userBoards())
     if (d.id == id) return std::unique_ptr<Target>(new UnicornTarget(d));
   return nullptr;
 }

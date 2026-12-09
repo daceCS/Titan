@@ -338,6 +338,29 @@ body.no-explorer #explorer { display: none; }
 .menu .recent small { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .qp { position: fixed; inset: 0; z-index: 2000; display: flex; justify-content: center; align-items: flex-start; padding-top: 60px; background: rgba(0, 0, 0, .25); }
 .qp.hidden { display: none; }
+.boardbox { width: min(720px, calc(100vw - 40px)); }
+.bdbody { overflow: auto; padding: 4px 12px 8px; font-size: 12px; }
+.bdbody h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; }
+.bdbody label { display: inline-flex; align-items: center; gap: 6px; }
+.bdrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 6px 0; }
+.bdgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 6px 0; }
+.bdgrid label { display: flex; white-space: nowrap; }
+.bdgrid input, .bdgrid select { flex: 1; min-width: 0; width: auto; }
+.bdwide { display: flex !important; margin-top: 10px; }
+.bdwide input { flex: 1; }
+.bdmem { border-collapse: collapse; width: 100%; margin-bottom: 4px; }
+.bdmem th { text-align: left; font-weight: 400; color: var(--muted); padding: 2px 4px; }
+.bdmem td { padding: 2px 4px; }
+.bdmem td input[type=text] { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 12px; }
+.bdmem td:first-child input { font-family: inherit; }
+.bdmem td button { padding: 0 6px; }
+.bdlacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 12px; }
+.bdlacks label { align-items: flex-start; }
+.bdlacks small { color: var(--muted); }
+.bdnote { margin: 4px 0; color: var(--muted); }
+.bdprob { white-space: pre-wrap; color: var(--warn); font-size: 11px; margin: 8px 0 0; }
+.bdprob:empty { display: none; }
+#targetBoards { padding: 2px 8px; }
 .qpbox { width: min(640px, calc(100vw - 40px)); max-height: calc(100vh - 120px); display: flex; flex-direction: column; background: var(--menu-bg);
   border: 1px solid var(--menu-border); border-radius: 6px; box-shadow: 0 0 8px 2px var(--shadow); overflow: hidden; }
 .qphead { display: flex; align-items: center; gap: 6px; padding: 6px 6px 0 10px; font-size: 12px; color: var(--muted); }
@@ -393,6 +416,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
   <button id="btnReset" title="Reset (F12)">Reset<kbd>F12</kbd></button>
   <label class="inline" title="Which machine to simulate. Auto uses a 'target: id' comment in the file, or MIPS.">Target
     <select id="targetSel"><option value="">Auto</option></select></label>
+  <button id="targetBoards" title="Create, copy or edit a board: its CPU, memory map and clock (saved as a board file)">Boards…</button>
   <label class="inline" title="Run speed">Speed
     <select id="speed">
       <option value="0">max</option><option value="1000">1000 inst/s</option><option value="100">100 inst/s</option>
@@ -511,6 +535,44 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
     <input type="text" id="qpPath" spellcheck="false" autocomplete="off" title="Type a folder path and press Enter">
     <div class="qplist" id="qpList" tabindex="-1"></div>
     <div class="qpfoot"><span class="err" id="qpErr"></span><button id="qpCancel">Cancel</button><button class="primary" id="qpOk">Open</button></div>
+  </div>
+</div>
+<div class="qp hidden" id="boardDlg" role="dialog" aria-modal="true" aria-labelledby="bdTitle">
+  <div class="qpbox boardbox">
+    <div class="qphead"><b id="bdTitle">Boards</b></div>
+    <div class="bdbody">
+      <div class="bdrow">
+        <label>Board <select id="bdPick"></select></label>
+        <label id="bdFromL">Start from <select id="bdFrom"></select></label>
+      </div>
+      <p class="bdnote" id="bdNote"></p>
+      <div class="bdgrid">
+        <label>Id <input type="text" id="bdId" spellcheck="false" placeholder="my-board" title="Used in 'target: id' comments: lower-case letters, digits, - and _"></label>
+        <label>Name <input type="text" id="bdName" placeholder="My Board (Cortex-M4)"></label>
+        <label>Instruction set <select id="bdBase"></select></label>
+        <label>CPU <select id="bdCpu"></select></label>
+        <label>Clock (MHz) <input type="text" id="bdClock" placeholder="none" inputmode="decimal"></label>
+      </div>
+      <h4>Memory</h4>
+      <table class="bdmem"><thead><tr><th>Name</th><th>Base</th><th>Size</th><th title="read">r</th><th title="write">w</th><th title="execute">x</th><th></th></tr></thead>
+        <tbody id="bdMem"></tbody></table>
+      <button id="bdAddMem">Add region</button>
+      <p class="bdnote" id="bdPpb">Cortex-M boards also get the Private Peripheral Bus at 0xE0000000 (NVIC, SysTick, System Control Block).</p>
+      <div class="bdgrid">
+        <label>Code at <input type="text" id="bdCode" placeholder="auto" spellcheck="false"></label>
+        <label>Data at <input type="text" id="bdData" placeholder="auto" spellcheck="false"></label>
+        <label>Stack pointer <input type="text" id="bdStack" placeholder="auto" spellcheck="false"></label>
+      </div>
+      <h4>The CPU lacks</h4>
+      <div class="bdlacks" id="bdLacks"></div>
+      <label class="bdwide">Description <input type="text" id="bdDesc" placeholder="made from the memory map when empty"></label>
+      <div class="bdrow">Save in
+        <label><input type="radio" name="bdWhere" value="0" checked> <span id="bdDirUser">~/.titan/boards</span> (every folder)</label>
+        <label><input type="radio" name="bdWhere" value="1"> <span id="bdDirFolder">boards/</span> (this folder)</label>
+      </div>
+      <pre class="bdprob" id="bdProblems"></pre>
+    </div>
+    <div class="qpfoot"><span class="err" id="bdErr"></span><button id="bdDelete">Delete</button><button id="bdCancel">Cancel</button><button class="primary" id="bdSave">Save</button></div>
   </div>
 </div>
 <div class="qp hidden" id="agentDlg" role="dialog" aria-modal="true">
@@ -1462,6 +1524,7 @@ $("xOpen").addEventListener("click", e => { e.stopPropagation(); openDialog("fol
 
 function setFolder(cfg) {
   S.config = Object.assign(S.config || {}, cfg);
+  if (S.targets?.length) loadTargets();  // this folder's boards/
   $("xfolder").textContent = cfg.folder || cfg.cwd || "Workspace";
   $("xsection").title = cfg.cwd || "";
   addRecent(cfg.cwd);
@@ -1507,6 +1570,133 @@ function showAgentSetup() {
   $("agentDlg").classList.remove("hidden");
 }
 window.showAgentSetup = showAgentSetup;
+/* Boards: create, duplicate, edit and delete board files (JSON). The server checks a
+   board when it is saved and explains what is wrong. */
+const BD = { options: null, editing: "" };
+function bdBase() { return (BD.options?.bases || []).find(b => b.id === $("bdBase").value); }
+function bdFillBase(keepCpu, keepLacks) {
+  const b = bdBase();
+  if (!b) return;
+  const cpu = keepCpu || b.cpu;
+  $("bdCpu").innerHTML = b.cpus.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+  $("bdCpu").value = b.cpus.some(c => c.id === cpu) ? cpu : b.cpu;
+  const lacks = new Set(keepLacks || []);
+  $("bdLacks").innerHTML = b.features.map(f =>
+    `<label><input type="checkbox" value="${esc(f.id)}"${lacks.has(f.id) ? " checked" : ""}><span>${esc(f.id)}<br><small>${esc(f.what)}</small></span></label>`).join("");
+  $("bdPpb").style.display = b.id === "thumb" ? "" : "none";
+}
+function bdMemRow(r = {}) {
+  const tr = document.createElement("tr");
+  const acc = r.access || "rw";
+  tr.innerHTML = `<td><input type="text" class="mname" placeholder="SRAM"></td><td><input type="text" class="mbase" placeholder="0x20000000" spellcheck="false"></td>` +
+    `<td><input type="text" class="msize" placeholder="64K" spellcheck="false"></td>` +
+    ["r", "w", "x"].map(c => `<td><input type="checkbox" class="m${c}"${acc.includes(c) ? " checked" : ""}></td>`).join("") +
+    `<td><button title="Remove this region">✕</button></td>`;
+  tr.querySelector(".mname").value = r.name || "";
+  tr.querySelector(".mbase").value = r.base || "";
+  tr.querySelector(".msize").value = r.size || "";
+  tr.querySelector("button").addEventListener("click", () => tr.remove());
+  $("bdMem").appendChild(tr);
+}
+function bdFill(j, editing) {
+  BD.editing = editing ? j.id : "";
+  $("bdId").value = editing ? j.id : (j.id ? j.id + "-copy" : "");
+  $("bdName").value = editing ? j.name : (j.name ? j.name + " (copy)" : "");
+  $("bdBase").value = j.base || "thumb";
+  bdFillBase(j.cpu, j.lacks);
+  $("bdClock").value = j.clockMHz || "";
+  $("bdMem").innerHTML = "";
+  (j.memory || []).forEach(bdMemRow);
+  if (!(j.memory || []).length) bdMemRow({ name: "RAM", base: "0x20000000", size: "64K", access: "rw" });
+  // A board's own layout is kept; an instruction set's 1 GiB layout is not a useful start.
+  const keep = editing || (S.targets.find(t => t.id === j.id) || {}).kind === "board";
+  $("bdCode").value = keep ? j.code || "" : "";
+  $("bdData").value = keep ? j.data || "" : "";
+  $("bdStack").value = keep ? j.stack || "" : "";
+  $("bdDesc").value = editing ? j.description || "" : "";
+  const src = editing ? (S.targets.find(t => t.id === j.id) || {}).source || "" : "";
+  const inFolder = src && BD.options.dirs[1] && src.startsWith(BD.options.dirs[1]);
+  document.querySelector(`input[name=bdWhere][value="${inFolder ? 1 : 0}"]`).checked = true;
+  $("bdDelete").style.display = editing ? "" : "none";
+  $("bdFromL").style.display = editing ? "none" : "";
+  $("bdNote").textContent = editing ? "Editing " + src : "A new board, built on one of the instruction sets. Start from an existing board to copy it.";
+  $("bdErr").textContent = "";
+}
+async function bdLoadFrom(id, editing) {
+  if (!id) { bdFill({ base: "thumb", memory: [] }, false); return; }
+  try { bdFill(await api("/api/boards/get?id=" + encodeURIComponent(id)), editing); }
+  catch (e) { $("bdErr").textContent = e.message; }
+}
+async function openBoards() {
+  try { BD.options = await api("/api/boards/options"); }
+  catch (e) { msg("Boards: " + e.message, "err"); return; }
+  if (!BD.options.bases.length) { msg("Board files need the ARM, x86 and RISC-V targets, which this build of Titan does not have.", "err"); return; }
+  await loadTargets();
+  $("bdBase").innerHTML = BD.options.bases.map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("");
+  const own = S.targets.filter(t => t.source);
+  $("bdPick").innerHTML = `<option value="">New board</option>` + own.map(t => `<option value="${esc(t.id)}">Edit ${esc(t.name)}</option>`).join("");
+  $("bdFrom").innerHTML = `<option value="">Blank</option>` + S.targets.filter(t => t.kind !== "mips")
+    .map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  $("bdDirUser").textContent = BD.options.dirs[0] || "~/.titan/boards";
+  $("bdDirFolder").textContent = BD.options.dirs[1] || "boards/";
+  $("bdProblems").textContent = S.boardProblems?.length ? "Board files that could not be loaded:\n" + S.boardProblems.join("\n") : "";
+  // Open on the selected target: edit it if it comes from a board file, else copy it.
+  const cur = $("targetSel").value || S.shownTarget || "";
+  const curT = S.targets.find(t => t.id === cur);
+  if (curT && curT.source) { $("bdPick").value = cur; await bdLoadFrom(cur, true); }
+  else { $("bdPick").value = ""; $("bdFrom").value = curT && curT.kind !== "mips" ? cur : ""; await bdLoadFrom($("bdFrom").value, false); }
+  $("boardDlg").classList.remove("hidden");
+  $("bdName").focus();
+}
+function bdCollect() {
+  const j = { id: $("bdId").value.trim(), name: $("bdName").value.trim() };
+  if ($("bdDesc").value.trim()) j.description = $("bdDesc").value.trim();
+  j.base = $("bdBase").value;
+  j.cpu = $("bdCpu").value;
+  if ($("bdClock").value.trim()) j.clockMHz = Number($("bdClock").value.trim());
+  j.memory = [...$("bdMem").querySelectorAll("tr")].map(tr => ({
+    name: tr.querySelector(".mname").value.trim(), base: tr.querySelector(".mbase").value.trim(), size: tr.querySelector(".msize").value.trim(),
+    access: ["r", "w", "x"].filter(c => tr.querySelector(".m" + c).checked).join("") }));
+  for (const k of ["code", "data", "stack"]) {
+    const v = $("bd" + k[0].toUpperCase() + k.slice(1)).value.trim();
+    if (v) j[k] = v;
+  }
+  j.lacks = [...$("bdLacks").querySelectorAll("input:checked")].map(c => c.value);
+  return j;
+}
+async function bdSave() {
+  const j = bdCollect();
+  const folder = document.querySelector("input[name=bdWhere]:checked").value;
+  $("bdErr").textContent = "";
+  try {
+    const r = await post(`/api/boards/save?folder=${folder}&replace=${encodeURIComponent(BD.editing)}`, JSON.stringify(j));
+    $("boardDlg").classList.add("hidden");
+    await loadTargets();
+    $("targetSel").value = j.id;
+    msg(`Saved board '${j.id}' to ${r.path}. Use it with the Target menu or a 'target: ${j.id}' comment.`, "ok");
+    if (S.status !== "empty") assemble();
+  } catch (e) { $("bdErr").textContent = e.message; $("bdErr").title = e.message; }
+}
+async function bdDelete() {
+  if (!BD.editing || !confirm(`Delete the board file for '${BD.editing}'?`)) return;
+  try {
+    await post("/api/boards/delete?id=" + encodeURIComponent(BD.editing));
+    $("boardDlg").classList.add("hidden");
+    if ($("targetSel").value === BD.editing) $("targetSel").value = "";
+    msg(`Deleted board '${BD.editing}'.`, "ok");
+    await loadTargets();
+  } catch (e) { $("bdErr").textContent = e.message; }
+}
+$("targetBoards").addEventListener("click", openBoards);
+$("bdBase").addEventListener("change", () => bdFillBase());
+$("bdPick").addEventListener("change", () => $("bdPick").value ? bdLoadFrom($("bdPick").value, true) : bdLoadFrom($("bdFrom").value, false));
+$("bdFrom").addEventListener("change", () => bdLoadFrom($("bdFrom").value, false));
+$("bdAddMem").addEventListener("click", () => bdMemRow({ access: "rw" }));
+$("bdSave").addEventListener("click", bdSave);
+$("bdDelete").addEventListener("click", bdDelete);
+$("bdCancel").addEventListener("click", () => $("boardDlg").classList.add("hidden"));
+$("boardDlg").addEventListener("mousedown", e => { if (e.target.id === "boardDlg") $("boardDlg").classList.add("hidden"); });
+$("boardDlg").addEventListener("keydown", e => { if (e.key === "Escape") $("boardDlg").classList.add("hidden"); });
 $("agentClose").addEventListener("click", () => $("agentDlg").classList.add("hidden"));
 $("agentDlg").addEventListener("mousedown", e => { if (e.target.id === "agentDlg") $("agentDlg").classList.add("hidden"); });
 $("agentDlg").addEventListener("keydown", e => { if (e.key === "Escape") $("agentDlg").classList.add("hidden"); });
@@ -1671,6 +1861,8 @@ async function loadTargets() {
   try {
     const r = await api("/api/targets");
     S.targets = r.targets;
+    S.boardProblems = r.boardProblems || [];
+    const keep = $("targetSel").value;
     // Grouped: MIPS, boards (a real chip's limits enforced), instruction sets (no limits).
     const opt = t => `<option value="${esc(t.id)}" title="${esc(t.board + ": " + t.description)}">${esc(t.name)}</option>`;
     const group = (kind, label) => {
@@ -1679,6 +1871,10 @@ async function loadTargets() {
     };
     $("targetSel").innerHTML = `<option value="">Auto</option>` + group("mips", "MIPS") +
       group("board", "Boards (hardware limits enforced)") + group("isa", "Instruction sets (no hardware limits)");
+    if (keep && r.targets.some(t => t.id === keep)) $("targetSel").value = keep;
+    const probs = S.boardProblems.join("\n");
+    if (probs !== S.shownProblems) for (const p of S.boardProblems) msg("Board file skipped: " + p, "warn");
+    S.shownProblems = probs;
   } catch (e) { /* older server: MIPS only */ }
 }
 function showTarget(st) {

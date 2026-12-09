@@ -2,7 +2,10 @@
 // Tests for the Target interface and the non-MIPS targets: RISC-V encodings against the
 // spec, Capstone round trips, breakpoints and stepping, literal pools, error reporting.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
 #include <vector>
@@ -268,6 +271,99 @@ static void boardLimits() {
   CHECK(runErr("rp2040", "main:\n ldr r0, =0xE000E010\n str r0, [r0]\n movs r7, #10\n svc #0\n") == "ok", "rp2040 PPB");
 }
 
+// Board files: checking, saving, loading, using and deleting them.
+static void boardFiles() {
+  namespace fs = std::filesystem;
+  auto has = [](const std::string& s, const char* part) { return s.find(part) != std::string::npos; };
+  const std::string good = R"({"id": "bp", "name": "Black Pill", "base": "thumb", "cpu": "cortex-m4", "clockMHz": 100,
+    "memory": [{"name": "Flash", "base": "0x08000000", "size": "512K", "access": "rx"},
+               {"name": "SRAM", "base": "0x20000000", "size": "128K", "access": "rw"}],
+    "lacks": ["fpu-double", "neon"]})";
+  std::string summary;
+  CHECK(checkBoardFile(good, &summary).empty() && has(summary, "Cortex-M4") && has(summary, "0x20020000"), "good board: %s",
+        summary.c_str());
+  // Each mistake is named.
+  auto bad = [&](const std::string& from, const std::string& to, const char* expect) {
+    std::string t = good;
+    size_t at = t.find(from);
+    if (at == std::string::npos) { CHECK(false, "test text '%s' not found", from.c_str()); return; }
+    t.replace(at, from.size(), to);
+    std::string e = checkBoardFile(t, nullptr);
+    CHECK(has(e, expect), "'%s' -> '%s': %s", from.c_str(), to.c_str(), e.c_str());
+  };
+  bad("\"clockMHz\"", "\"clock\"", "unknown field \"clock\"");
+  bad("\"bp\"", "\"Bad Id\"", "\"id\" must be");
+  bad("\"bp\"", "\"rp2040\"", "built-in target");
+  bad("\"thumb\"", "\"z80\"", "\"base\" must be");
+  bad("cortex-m4", "cortex-m9", "not a thumb CPU");
+  bad("\"neon\"", "\"lse\"", "not a thumb feature");
+  bad("\"128K\"", "\"130K\"", "multiples of 4 KB");
+  bad("\"0x20000000\"", "\"0x08010000\"", "overlap");
+  bad("\"0x20000000\"", "\"0xE0000000\"", "Private Peripheral Bus");
+  bad("\"rx\"", "\"r\"", "region with x access");
+  bad("\"rw\"", "\"rwz\"", "\"access\" must be");
+  bad("\"lacks\"", "\"stack\": \"0x30000000\", \"lacks\"", "\"stack\"");
+  CHECK(has(checkBoardFile("{", nullptr), "not valid JSON"), "bad JSON");
+  // Every built-in board and instruction set can be written as a board file and read back.
+  for (const char* id : {"stm32f1", "rp2040", "pi-zero", "pi4", "esp32c3", "thumb", "arm", "aarch64", "x86", "rv32"}) {
+    std::string j = boardFileJson(id);
+    size_t at = j.find("\"" + std::string(id) + "\"");
+    if (at == std::string::npos) { CHECK(false, "%s: no board file", id); continue; }
+    j.replace(at, strlen(id) + 2, "\"copy-of-it\"");
+    std::string e = checkBoardFile(j, nullptr);
+    CHECK(e.empty(), "%s as a board file: %s", id, e.c_str());
+  }
+
+  // Saved into a temporary home and folder, the board loads and is enforced.
+  std::error_code ec;
+  fs::path tmp = fs::absolute("build/boardtest", ec);
+  fs::remove_all(tmp, ec);
+  fs::create_directories(tmp / "home", ec);
+  fs::create_directories(tmp / "proj/boards", ec);
+  fs::path oldCwd = fs::current_path(ec);
+  std::string oldHome = getenv("HOME") ? getenv("HOME") : "";
+#ifdef _WIN32
+  _putenv_s("HOME", (tmp / "home").u8string().c_str());
+#else
+  setenv("HOME", (tmp / "home").u8string().c_str(), 1);
+#endif
+  fs::current_path(tmp / "proj", ec);
+  {
+    std::ofstream f(tmp / "proj/boards/broken.json");
+    f << "{\"id\": \"x\"}";
+  }
+  std::string path, e = saveBoardFile(good, false, "", &path);
+  CHECK(e.empty() && has(path, "bp.json"), "save: %s", e.c_str());
+  auto problems = reloadBoardFiles();
+  CHECK(problems.size() == 1 && has(problems[0], "broken.json"), "one broken file reported (%zu)", problems.size());
+  auto t = makeTarget("bp");
+  CHECK(t && t->info().kind == TargetKind::Board && !t->info().source.empty(), "the board loads");
+  if (t) {
+    Program p = build(*t, "main:\n vadd.f64 d0, d0, d0\n");
+    CHECK(has(errs(p), "vadd.f64"), "the board's limits hold: %s", errs(p).c_str());
+    p = build(*t, "main:\n movw r0, #1\n movs r7, #10\n svc #0\n");
+    CHECK(p.errors.empty(), "the board runs Thumb-2: %s", errs(p).c_str());
+  }
+  CHECK(detectTarget("@ target: bp\n") == "bp", "target: comment finds a board file");
+  CHECK(has(saveBoardFile(good, true, "", nullptr), "already exists"), "a second board with the same id is refused");
+  // Editing moves it into the folder's boards/ and renames it.
+  std::string renamed = good;
+  renamed.replace(renamed.find("\"bp\""), 4, "\"bp2\"");
+  e = saveBoardFile(renamed, true, "bp", &path);
+  CHECK(e.empty() && has(path, "proj") && !makeTarget("bp") && makeTarget("bp2"), "edit and move: %s", e.c_str());
+  CHECK(!fs::exists(tmp / "home/.titan/boards/bp.json"), "the old file is gone");
+  CHECK(has(deleteBoardFile("rp2040"), "built in"), "built-in boards cannot be deleted");
+  CHECK(deleteBoardFile("bp2").empty() && !makeTarget("bp2"), "delete");
+  fs::current_path(oldCwd, ec);
+#ifdef _WIN32
+  _putenv_s("HOME", oldHome.c_str());
+#else
+  setenv("HOME", oldHome.c_str(), 1);
+#endif
+  reloadBoardFiles();
+  fs::remove_all(tmp, ec);
+}
+
 int main() {
   rvEncodings();
   roundTrip("rv32", {{"addi a0, a0, 1", "addi a0, a0, 1"}, {"lw a1, 8(sp)", "lw a1, 8(sp)"}, {"mul a2, a0, a1", "mul a2, a0, a1"},
@@ -280,6 +376,7 @@ int main() {
   errorsAndPools();
   registry();
   boardLimits();
+  boardFiles();
   printf("target tests: %d passed, %d failed\n", passed, failed);
   return failed ? 1 : 0;
 }

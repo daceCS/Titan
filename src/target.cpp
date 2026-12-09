@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "target.h"
 
+#include <cstdlib>
+#include <filesystem>
+
 #include <cctype>
 
 #include "target_mips.h"
@@ -18,6 +21,29 @@ std::vector<TargetInfo> listTargets() {
 #endif
   return v;
 }
+
+std::vector<std::string> boardDirs() {
+  std::vector<std::string> v;
+  const char* home = getenv("HOME");
+  if (!home || !*home) home = getenv("USERPROFILE");
+  v.push_back(std::string(home && *home ? home : ".") + "/.titan/boards");
+  std::error_code ec;
+  auto cwd = std::filesystem::current_path(ec);
+  v.push_back((ec ? std::string(".") : cwd.u8string()) + "/boards");
+  return v;
+}
+
+#ifndef TITAN_UNICORN
+// Board files need the instruction-set targets, which need Unicorn.
+std::vector<std::string> reloadBoardFiles() { return {}; }
+std::string boardFileJson(const std::string&) { return ""; }
+std::string boardOptionsJson() { return "{\"bases\":[],\"dirs\":[]}"; }
+std::string saveBoardFile(const std::string&, bool, const std::string&, std::string*) {
+  return "board files need the ARM, x86 and RISC-V targets (built with Unicorn, Keystone and Capstone)";
+}
+std::string deleteBoardFile(const std::string&) { return "no board files in this build"; }
+std::string checkBoardFile(const std::string& t, std::string* s) { return saveBoardFile(t, false, "", s); }
+#endif
 
 const char* targetKindName(TargetKind k) {
   switch (k) {

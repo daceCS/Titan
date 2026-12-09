@@ -69,7 +69,8 @@ Options (MARS spelling; a leading '-' is also accepted):
   me         send messages (errors, warnings) to stderr (always on here)
   pa         everything after this is passed to the program in $a0/$a1
   target <id>  simulate another machine (default mips); see list-targets
-  list-targets print the available targets and exit
+  list-targets print the available targets and exit (with boards from board files)
+  check-board f.json ...  check board files (see README, "Board files") and exit
   h          show this help
 
 Memory: MARS layout (.text 0x00400000, .data 0x10010000, heap 0x10040000,
@@ -203,6 +204,21 @@ int main(int argc, char** argv) {
     return runGui(port, file, openBrowser);
   }
 
+  // Board files: ~/.titan/boards and ./boards.
+  const std::vector<std::string> boardProblems = reloadBoardFiles();
+
+  if (argc >= 3 && lower(argv[1]) == "check-board") {
+    int bad = 0;
+    for (int i = 2; i < argc; i++) {
+      std::ifstream in(argv[i], std::ios::binary);
+      std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      std::string summary, err = in ? checkBoardFile(text, &summary) : "cannot read the file";
+      if (err.empty()) printf("ok   %s\n  %s\n", argv[i], summary.c_str());
+      else { printf("FAIL %s: %s\n", argv[i], err.c_str()); bad++; }
+    }
+    return bad ? 1 : 0;
+  }
+
   for (int i = 1; i < argc; i++) {
     std::string raw = argv[i];
     std::string a = lower(raw);
@@ -222,8 +238,10 @@ int main(int argc, char** argv) {
         int k = static_cast<int>(t.kind);
         if (k != shown) printf("%s%s\n", shown < 0 ? "" : "\n", heading[k]);
         shown = k;
-        printf("%s\t%s\t%s\n", t.id.c_str(), t.name.c_str(), t.board.name.c_str());
+        printf("%s\t%s\t%s%s\n", t.id.c_str(), t.name.c_str(), t.board.name.c_str(),
+               t.source.empty() ? "" : ("\tfrom " + t.source).c_str());
       }
+      for (const auto& p : boardProblems) fprintf(stderr, "board file skipped: %s\n", p.c_str());
       return 0;
     }
     if (a == "target") {
@@ -285,6 +303,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<Target> tgt = makeTarget(targetId);
   if (!tgt) {
     fprintf(stderr, "Unknown target '%s'. Try: titan list-targets\n", targetId.c_str());
+    for (const auto& p : boardProblems) fprintf(stderr, "board file skipped: %s\n", p.c_str());
     return 1;
   }
   aopts.delayedBranching = delayed;

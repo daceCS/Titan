@@ -302,6 +302,48 @@ There are two kinds of target besides MIPS.
 On the Cortex-M boards, the Private Peripheral Bus (NVIC, SysTick, the System Control Block) at
 0xE0000000 is plain memory: it keeps what is written there without acting on it.
 
+### Board files: your own boards
+
+A board is a small JSON file, so you can add your own without rebuilding Titan. In the IDE,
+click **Boards…** next to the Target menu. It opens on the selected target: it copies a
+built-in board, or edits a board from a file. Or write the file yourself:
+
+```json
+{
+  "id": "stm32f411",
+  "name": "STM32F411 Black Pill (Cortex-M4F)",
+  "base": "thumb",
+  "cpu": "cortex-m4",
+  "clockMHz": 100,
+  "memory": [
+    { "name": "Flash", "base": "0x08000000", "size": "512K", "access": "rx" },
+    { "name": "SRAM",  "base": "0x20000000", "size": "128K", "access": "rw" }
+  ],
+  "lacks": ["fpu-double", "neon"]
+}
+```
+
+Titan reads every `*.json` in `~/.titan/boards/` (all folders) and in `boards/` inside the
+open folder (or, for `titan`, the current folder). A board from a file works like a built-in
+one: pick it in the Target menu, write `target: stm32f411`, or run `titan target stm32f411 prog.s`.
+Its memory and instruction set are enforced in the same way.
+
+| field | meaning |
+|---|---|
+| `id` | the name for `target:` comments: lower-case letters, digits, `-`, `_` (not a built-in id) |
+| `name` | shown in the Target menu |
+| `base` | the instruction set it builds on: `thumb`, `arm`, `aarch64`, `x86` or `rv32` |
+| `cpu` | optional; the CPU model (default: the instruction set's own). `thumb`: `cortex-m0`, `cortex-m3`, `cortex-m4`, `cortex-m7`, `cortex-m33`. `arm`: `arm926` … `arm1176`, `cortex-r5`, `cortex-a7` … `cortex-a15`, `max`. `aarch64`: `cortex-a53`, `cortex-a57`, `cortex-a72`, `max`. `x86`: `486`, `pentium` … `epyc-rome`. `rv32`: `any`, `base32`, `sifive-e31`, `sifive-u34` |
+| `lacks` | optional; features the CPU does not have, refused when assembled and when run. ARM: `thumb2`, `dsp`, `divide`, `fpu`, `fpu-double`, `vfpv3`, `neon`, `crypto`, `crc`, `armv6t2`, `armv7`, `armv8`, `trustzone`, `virtualization`. AArch64: `fpu`, `neon`, `crc`, `crypto`, `lse`, `armv8.1` … `armv8.4`, `sve`, `sme`, `matmul`. x86: `fpu`, `cmov`, `mmx`, `3dnow`, `sse` … `sse4`, `avx`, `avx2`, `avx512`, `fma`, `aes`, `sha`, `bmi`, `f16c`, `adx`, `tsx`. RISC-V: `m`, `a`, `f`, `d`, `c` |
+| `memory` | the regions: `name`, `base`, `size` (`"264K"`, `"2M"`, `"0x42000"`; multiples of 4 KB) and `access` (`r`, `w`, `x`: `"rx"` for flash, `"rw"` for RAM) |
+| `code`, `data`, `stack` | optional; where code and data are placed and the initial stack pointer. By default: the first executable region, the first writable one that is not executable, and the top of that one |
+| `clockMHz` | optional; used by `stats` to estimate the time on the board |
+| `description` | optional; shown in the Target menu's tooltip |
+
+Cortex-M boards (`base: thumb`) always get the Private Peripheral Bus at 0xE0000000.
+`titan check-board file.json` checks a file and prints the board as Titan reads it; a file
+with a mistake is skipped, and `titan list-targets` and the IDE say which and why.
+
 **Instruction sets** have no board and no hardware limits: 1 GiB of memory that can be read,
 written and executed, and the most capable CPU model the emulator has.
 
