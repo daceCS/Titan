@@ -448,6 +448,26 @@ J Tools::setBreakpoints(const J& args) {
   return out;
 }
 
+// One target of /api/targets as list_targets and create_target show it.
+J targetEntry(const J& t) {
+  J o = J::obj();
+  o.set("id", t["id"]);
+  o.set("kind", t["kind"]);
+  o.set("name", t["name"]);
+  o.set("isa", t["isa"]);
+  o.set("description", t["description"]);
+  if (!t["source"].strOr("").empty()) o.set("file", t["source"]);
+  if (t["clockHz"].numOr(0) > 0) o.set("clock_mhz", J::num(t["clockHz"].numOr(0) / 1e6));
+  J regs = J::arr();
+  for (const J& g : t["regions"].a) {
+    std::string acc = std::string("r") + (g["w"].numOr(0) != 0 ? "w" : "") + (g["x"].numOr(0) != 0 ? "x" : "");
+    regs.push(J::str(g["name"].strOr("") + " " + hex32(static_cast<uint32_t>(g["base"].numOr(0))) + " +" +
+                     std::to_string(static_cast<uint64_t>(g["size"].numOr(0))) + " " + acc));
+  }
+  if (!regs.a.empty()) o.set("regions", regs);
+  return o;
+}
+
 J schema(std::initializer_list<std::pair<const char*, const char*>> props, std::initializer_list<const char*> required = {}) {
   // props: name -> JSON schema text
   J s = J::obj();
@@ -505,8 +525,41 @@ J Tools::list() {
                           {"args", R"J({"type":"string","description":"Program arguments passed in $a0/$a1, as on a command line"})J"},
                           {"start_at_main", R"J({"type":"boolean","description":"Start at the label main (default true)"})J"},
                           {"delayed_branching", R"J({"type":"boolean","description":"Simulate the branch delay slot (default false)"})J"},
-                          {"target", R"J({"type":"string","description":"Machine to simulate: mips (default), thumb, rp2040, arm, aarch64, x86, rv32 or esp32c3. Omit to use a 'target: id' comment in the file."})J"}},
+                          {"target", R"J({"type":"string","description":"Machine to simulate: mips (default), thumb, rp2040, arm, aarch64, x86, rv32 esp32c3, or a board made with create_target (see list_targets). Omit to use a 'target: id' comment in the file."})J"}},
                          {"path"}), false));
+  tools.push(tool("list_targets", "List targets",
+                  "The machines the simulator can run: MIPS, boards with enforced hardware limits (built-in and board files made with "
+                  "create_target) and bare instruction sets. Each lists its instruction set, clock and memory regions; boards from files "
+                  "name their file. Also reports board files that were skipped because of a mistake.",
+                  schema({}), true));
+  tools.push(tool("board_options", "Board file options",
+                  "What create_target accepts: for each base instruction set, its CPU models and the features a board can say its CPU lacks.",
+                  schema({}), true));
+  tools.push(tool("create_target", "Create hardware target",
+                  "Create a custom board (a board file). Pick the instruction set it builds on and describe its memory and clock. Like the "
+                  "built-in boards, only the memory listed exists: a write to read-only flash, a jump into no-execute RAM or an access outside "
+                  "every region stops the program, a program that does not fit is refused when assembled, and instructions the CPU lacks are "
+                  "refused. Saved as <id>.json in ~/.titan/boards (or the workspace's boards/ folder), it shows up in the Titan app's Target "
+                  "menu and works as assemble's target or a 'target: id' comment. Call board_options for the valid cpu and lacks values. "
+                  "Example: base thumb, cpu cortex-m4, memory [{name:\"Flash\",base:\"0x08000000\",size:\"512K\",access:\"rx\"},"
+                  "{name:\"SRAM\",base:\"0x20000000\",size:\"128K\",access:\"rw\"}], clockMHz 100, lacks [\"fpu-double\"].",
+                  schema({{"id", R"J({"type":"string","description":"Lower-case letters, digits, - and _ (e.g. my-board); not a built-in id"})J"},
+                          {"base", R"J({"type":"string","enum":["thumb","arm","aarch64","x86","rv32"],"description":"Instruction set: thumb = ARM Cortex-M, arm = 32-bit ARM, aarch64 = 64-bit ARM, x86 = IA-32, rv32 = RISC-V RV32"})J"},
+                          {"memory", R"J({"type":"array","minItems":1,"description":"The memory that exists; everything else faults","items":{"type":"object","properties":{"name":{"type":"string","description":"e.g. Flash, SRAM"},"base":{"type":["string","integer"],"description":"Start address, e.g. \"0x08000000\" (multiple of 4 KB)"},"size":{"type":["string","integer"],"description":"Size: 65536, \"0x10000\", \"64K\" or \"2M\" (multiple of 4 KB)"},"access":{"type":"string","description":"Some of r, w, x: \"rx\" flash, \"rw\" RAM, \"rwx\" RAM that can run code"}},"required":["name","base","size","access"],"additionalProperties":false}})J"},
+                          {"name", R"J({"type":"string","description":"Name shown in the Target menu, e.g. STM32F411 Black Pill"})J"},
+                          {"description", R"J({"type":"string","description":"One line about the board (optional)"})J"},
+                          {"cpu", R"J({"type":"string","description":"CPU model, e.g. cortex-m0, cortex-m4 (see board_options; default: the instruction set's own)"})J"},
+                          {"clockMHz", R"J({"type":"number","description":"CPU clock in MHz, used to estimate run time (optional)"})J"},
+                          {"lacks", R"J({"type":"array","items":{"type":"string"},"description":"Features the CPU does not have, e.g. [\"fpu\",\"neon\"] (see board_options)"})J"},
+                          {"code", R"J({"type":["string","integer"],"description":"Where code is placed (default: first executable region)"})J"},
+                          {"data", R"J({"type":["string","integer"],"description":"Where .data is placed (default: first writable no-execute region)"})J"},
+                          {"stack", R"J({"type":["string","integer"],"description":"Initial stack pointer (default: top of the data region)"})J"},
+                          {"replace", R"J({"type":"boolean","description":"Overwrite an existing board file with this id (default false)"})J"},
+                          {"in_workspace", R"J({"type":"boolean","description":"Save in the workspace's boards/ folder instead of ~/.titan/boards (default false)"})J"}},
+                         {"id", "name", "base", "memory"}), false));
+  tools.push(tool("delete_target", "Delete hardware target",
+                  "Delete a board made from a board file (its file is removed). Built-in targets cannot be deleted.",
+                  schema({{"id", R"J({"type":"string","description":"Id of the board"})J"}}, {"id"}), false));
   tools.push(tool("run", "Run",
                   "Run the loaded program until it finishes, hits a breakpoint, needs input, fails, or the time limit "
                   "pauses it. Continues from where a paused program stopped; restarts a finished one. Returns the console output.",
@@ -568,6 +621,39 @@ J Tools::call(const std::string& name, const J& args) {
     J out = J::obj();
     out.set("folder", r["cwd"]);
     out.set("files", api_.call("GET", "/api/files"));
+    return out;
+  }
+  if (name == "list_targets") {
+    J r = api_.call("GET", "/api/targets");
+    J out = J::obj();
+    J list = J::arr();
+    for (const J& t : r["targets"].a) list.push(targetEntry(t));
+    out.set("targets", list);
+    if (!r["boardProblems"].a.empty()) out.set("skipped_board_files", r["boardProblems"]);
+    return out;
+  }
+  if (name == "board_options") return api_.call("GET", "/api/boards/options");
+  if (name == "create_target") {
+    J body = J::obj();  // the board file: everything but the two options that say where and whether to replace
+    for (const auto& kv : args.o)
+      if (kv.first != "replace" && kv.first != "in_workspace") body.set(kv.first, kv.second);
+    const std::string id = args["id"].strOr("");
+    api_.call("POST", std::string("/api/boards/save?folder=") + (args["in_workspace"].boolOr(false) ? "1" : "0") +
+                          "&replace=" + (args["replace"].boolOr(false) ? urlEncode(id) : ""),
+              toText(body));
+    J out = J::obj();
+    const J all = api_.call("GET", "/api/targets");
+    for (const J& t : all["targets"].a)
+      if (t["id"].strOr("") == id) out = targetEntry(t);
+    out.set("created", J::str(id));
+    out.set("next", J::str("Use it with assemble(target: \"" + id + "\") or a '; target: " + id + "' comment in the first lines of a file."));
+    return out;
+  }
+  if (name == "delete_target") {
+    const std::string id = args["id"].strOr("");
+    api_.call("POST", "/api/boards/delete?id=" + urlEncode(id));
+    J out = J::obj();
+    out.set("deleted", J::str(id));
     return out;
   }
   if (name == "assemble") return assemble(args);
@@ -642,6 +728,8 @@ const char* kInstructions =
     "Tools for a MARS-compatible MIPS32 assembler and simulator. Typical flow: write_file (or read_file) -> "
     "assemble -> run, or set_breakpoints / step to debug, with get_state and read_memory to inspect. Programs use "
     "MARS syscalls ($v0 = 1 print int, 4 print string, 5 read int, 8 read string, 10 exit, ...). "
+    "Other machines (ARM, x86, RISC-V boards) are chosen with assemble's target; create_target defines a custom board "
+    "(instruction set, memory map, clock) and list_targets shows them all. "
     "If the Titan app is open, every action shows there live; get_workspace says which folder is in use.";
 
 }  // namespace

@@ -1905,6 +1905,11 @@ async function loadTargets() {
   } catch (e) { /* older server: MIPS only */ }
 }
 function showTarget(st) {
+  if (st && st.boardsRev !== undefined && st.boardsRev !== S.boardsRev) {  // a board file was saved or deleted (here or by an agent)
+    const first = S.boardsRev === undefined;
+    S.boardsRev = st.boardsRev;
+    if (!first) loadTargets();
+  }
   const id = st && st.target;
   if (!id || id === S.shownTarget) return;
   S.shownTarget = id;
@@ -2121,7 +2126,7 @@ setInterval(async () => {
   if (pollTimer || S.following || document.hidden) return;
   try {
     const st = await api("/api/state?con=" + S.conEnd);
-    if (st.agent && st.agent.rev !== S.agentRev || st.status !== S.status || st.conEnd !== S.conEnd) refresh();
+    if (st.agent && st.agent.rev !== S.agentRev || st.status !== S.status || st.conEnd !== S.conEnd || st.boardsRev !== S.boardsRev) refresh();
   } catch {}
 }, 1000);
 function appendConsole(text) {

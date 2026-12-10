@@ -222,7 +222,8 @@ Tools: `get_workspace`, `read_file`, `write_file`, `open_folder`, `assemble`, `r
 a time limit, so an endless loop is paused instead of hanging the agent), `step` (reports the
 registers that changed), `send_input`, `pause`, `reset`, `backstep`, `get_state` (registers and
 console output), `read_memory` (at an address, label or register) and `set_breakpoints` (by source
-line).
+line). For other machines: `list_targets`, `board_options`, `create_target` and `delete_target` (see
+[Board files](#board-files-your-own-boards)): an agent can define a board, then assemble and run a program on it.
 
 ## Layout
 
@@ -328,6 +329,11 @@ Its memory and instruction set are enforced in the same way.
 | `code`, `data`, `stack` | optional; where code and data are placed and the initial stack pointer. By default: the first executable region, the first writable one that is not executable, and the top of that one |
 | `clockMHz` | optional; used by `stats` to estimate the time on the board |
 | `description` | optional; shown in the Target menu's tooltip |
+
+A coding agent can make the same files with the MCP tool `create_target` (its arguments are the
+fields above, plus `replace` and `in_workspace`; `board_options` lists the valid `cpu` and `lacks`
+values, and `list_targets` and `delete_target` do the rest). The Target menu of an open IDE
+updates when an agent adds or deletes a board.
 
 Cortex-M boards (`base: thumb`) always get the Private Peripheral Bus at 0xE0000000.
 `titan check-board file.json` checks a file and prints the board as Titan reads it; a file
