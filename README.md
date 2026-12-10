@@ -51,6 +51,38 @@ GitHub Actions builds and tests it on every push
 ([.github/workflows/build.yml](.github/workflows/build.yml)) and attaches
 `titan-windows.zip` to each release.
 
+## In the browser (Titan Lite)
+
+The MIPS simulator and the same IDE also run in a web page, with nothing to install: the simulator is
+compiled to WebAssembly and runs in a Web Worker, and the page's `/api/...` calls go to it instead of to a
+local server. It needs [Emscripten](https://emscripten.org) (`brew install emscripten`) to build:
+
+```bash
+make web          # build/web: index.html, titan.js, titan.wasm (about 1 MB)
+make web-serve    # http://localhost:8080
+make web-test     # drives the WebAssembly build under Node
+```
+
+Copy `build/web` (without `obj/`) to any static host. The website at `docs/` serves it at `/app/`: `make pages-app`
+rebuilds it into `docs/app`, which is committed. The simulator runs on several threads, which browsers
+allow only on pages with the `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers;
+`web/sw.js` adds them where the host cannot (GitHub Pages), and the page reloads once on the first
+visit. It also caches the page's files, so after one visit Titan opens offline. `web/serve.py` sends them itself.
+
+What is different from the app:
+
+- **MIPS only.** Unicorn and Keystone are not part of this build, so there are no ARM, x86 or RISC-V
+  targets.
+- **No AI chat or MCP.** A web page cannot start the coding agents; the chat panel is hidden.
+- **The workspace is in the browser.** Programs live in a `/Titan` folder in the simulator's memory, copied
+  to IndexedDB after every save, so they stay until the site's data is cleared. The sample programs are added
+  once. Use Save and your own backups for anything that matters; there is no folder on disk.
+- **Speed.** About 1.5 to 2 times slower than the native build (the `bench/` programs run at 470 to 700
+  million instructions per second under Node, against 750 to 1180 natively).
+- **Memory.** The 4 GiB address space is a table of 1 MiB chunks, made when first written, instead of one
+  reserved mapping (`TITAN_CHUNKED_MEM`, in `src/memory.h`; `-DTITAN_CHUNKED_MEM=1` tests it natively).
+  A program can use as much memory as the browser gives the page.
+
 ## Build the command-line tool
 
 Requires a C++17 compiler and `make`. Building the app also needs Swift (Xcode
@@ -245,6 +277,9 @@ src/rv32asm.*       RISC-V RV32IM encoder
 src/gui.*           `titan gui`: local HTTP server and simulator session
 src/tools.*         backstep history and the tool engines (cache, BHT, statistics, memory map)
 src/mcp.*           `titan mcp`: the MCP server for coding agents
+src/agent_web.cpp   the browser build's stand-in for it: no agents to start
+src/web.cpp         the browser build's entry point: the IDE's API as one function call
+web/                the browser build's page side: Web Worker (engine.js), fetch shim, service worker, test server
 src/agent.*         the IDE's AI chat: runs local coding agents and streams their output to the page
 src/gui/index.html  the IDE page (embedded at build time)
 app/                macOS app: window wrapper (Swift), Info.plist, icon generator

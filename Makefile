@@ -116,3 +116,65 @@ clean:
 	rm -rf build
 
 .PHONY: all app dist install test clean gui
+
+
+# ---- Browser build (WebAssembly): needs Emscripten (brew install emscripten). `make web` fills
+# build/web; `make web-serve` opens it on http://localhost:8080 (see web/serve.py). Only the MIPS
+# target is built in: Unicorn and Keystone are not part of this build, and a web page cannot run
+# the coding agents.
+WEB      := build/web
+WEBCXX   ?= em++
+WEBFLAGS := -std=c++17 -O3 -ffp-contract=off -pthread -fwasm-exceptions -Wall -Wextra -Wno-unused-parameter
+WEBSRCS  := cpu syscalls assembler disasm gui tools pipeline target target_mips lineasm rv32asm uc_target agent_web web
+WEBOBJS  := $(WEBSRCS:%=$(WEB)/obj/%.o)
+# Threads: one for the running program and up to seven for the native kernels (see CPU::execMatVec).
+WEBLINK  := -sMODULARIZE=1 -sEXPORT_NAME=TitanModule -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 \
+  -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=64MB -sSTACK_SIZE=2MB -sDEFAULT_PTHREAD_STACK_SIZE=2MB -sPTHREAD_POOL_SIZE=8 \
+  -sFORCE_FILESYSTEM=1 -sEXPORTED_FUNCTIONS=_titan_init,_titan_api,_titan_out,_titan_out_len,_titan_type,_malloc,_free \
+  -sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,UTF8ToString,stringToNewUTF8
+
+web: $(WEB)/titan.js $(WEB)/index.html $(WEB)/engine.js $(WEB)/shim.js $(WEB)/sw.js $(WEB)/examples/index.json $(WEB)/icon.png
+
+$(WEB)/obj/%.o: src/%.cpp src/*.h build/gui_html.h build/hello_asm.h
+	@mkdir -p $(WEB)/obj
+	$(WEBCXX) $(WEBFLAGS) -Ibuild -c -o $@ $<
+
+$(WEB)/titan.js: $(WEBOBJS)
+	$(WEBCXX) $(WEBFLAGS) -o $@ $(WEBOBJS) $(WEBLINK)
+
+# The IDE page is the same file the app embeds, with the browser shims loaded first.
+$(WEB)/index.html: src/gui/index.html Makefile
+	@mkdir -p $(WEB)
+	sed 's|<title>Titan</title>|<title>Titan Lite</title>\n<link rel="icon" href="icon.png">\n<script src="sw.js"></script>\n<script src="shim.js"></script>|' $< > $@
+
+$(WEB)/icon.png: docs/icon.png
+	@mkdir -p $(WEB)
+	cp $< $@
+
+# The service worker carries a hash of the other files, so that a new build replaces the cached one.
+$(WEB)/sw.js: web/sw.js $(WEB)/titan.js $(WEB)/index.html $(WEB)/engine.js $(WEB)/shim.js $(WEB)/examples/index.json $(WEB)/icon.png
+	sed "s/__BUILD__/$$(cat $(WEB)/titan.js $(WEB)/titan.wasm $(WEB)/index.html $(WEB)/engine.js $(WEB)/shim.js $(WEB)/examples/*.asm | cksum | cut -d' ' -f1)/" $< > $@
+
+$(WEB)/engine.js $(WEB)/shim.js: $(WEB)/%.js: web/%.js
+	@mkdir -p $(WEB)
+	cp $< $@
+
+$(WEB)/examples/index.json: examples/*.asm
+	@mkdir -p $(WEB)/examples
+	cp examples/*.asm $(WEB)/examples/
+	cd examples && ls *.asm | awk 'BEGIN{printf "["} {printf "%s\"%s\"", (NR>1?",":""), $$0} END{print "]"}' > ../$@
+
+web-serve: web
+	python3 web/serve.py
+
+# Drives the WebAssembly build under Node the way the page does (needs `make web` and Node 18+).
+web-test: web
+	node tests/web_test.js
+
+# The website serves docs/ from the repository, so the browser build is committed at docs/app (the site
+# links to it as /app/). Run this after changing anything the web build uses, then commit docs/app.
+pages-app: web
+	rm -rf docs/app && mkdir -p docs/app
+	cp -R $(WEB)/. docs/app/ && rm -rf docs/app/obj
+
+.PHONY: web web-serve web-test pages-app

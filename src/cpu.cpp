@@ -283,6 +283,14 @@ static void prepareStrided(const Memory& mem, int64_t first, int64_t step, uint6
   if (lo <= hi) mem.prepare(static_cast<uint32_t>(lo), static_cast<uint64_t>(hi - lo + 1));
 }
 
+// `base + address` for the kernels below: the host pointer of a simulated address, through
+// Memory (a plain offset into one big mapping, or a lookup in the browser build's chunk table).
+// A kernel prepares every range it touches first, so a pointer stays good along its range.
+struct MemBase {
+  const Memory& m;
+  uint8_t* operator+(uint64_t a) const { return m.host(static_cast<uint32_t>(a)); }
+};
+
 // ---------------------------------------------------------------- decoder
 
 // Decodes the instruction at addr, fusing it with the next two when they form
@@ -413,7 +421,7 @@ uint32_t CPU::matchLoop(uint32_t head, const DecodedInst& d) {
   for (int K = 2; K <= 3; K++) {
     const Pat* pat = K == 2 ? kPair : kTriple;
     size_t E = K == 2 ? sizeof kPair / sizeof *kPair : sizeof kTriple / sizeof *kTriple;
-    if (12u * d.run + 4u * E > PAGE_SIZE) continue;  // decodes may only depend on the next 4 KiB
+    if (12u * d.run + 4u * E > MEM_PAGE_SIZE) continue;  // decodes may only depend on the next 4 KiB
     Binder b;
     b.v["A"] = d.s;
     b.v["X"] = d.s2;
@@ -522,7 +530,7 @@ bool CPU::execLoop(const LoopKernel& k, uint32_t& pc, uint64_t& n, uint64_t limi
   int32_t vals[3] = {0, 0, 0};
   uint32_t t2 = 0, t3 = 0, t4 = 0, t5 = 0;
   uint64_t acc = 0;
-  const uint8_t* const base = mem.host(0);
+  const MemBase base{mem};
   uint32_t A = A0, X = X0, S = S0;
   for (uint64_t i = 0; i < it; i++) {
     // the run: mult then madd, so HI:LO = the exact dot product
@@ -601,7 +609,7 @@ bool CPU::execLoop(const LoopKernel& k, uint32_t& pc, uint64_t& n, uint64_t limi
 
 namespace {
 // One pass of kernel k: the same operations as CPU::execLoop, from zeroed accumulators.
-void kernelPass(const LoopKernel& k, const uint8_t* base, uint32_t A, uint32_t X, uint32_t S, uint32_t groups,
+void kernelPass(const LoopKernel& k, const MemBase& base, uint32_t A, uint32_t X, uint32_t S, uint32_t groups,
                 float* out) {
   float q[3] = {0, 0, 0};
   int32_t vals[3];
@@ -748,7 +756,7 @@ bool CPU::execMatVec(const MatVecLoop& m, uint32_t& pc, uint64_t& n, uint64_t li
   prepareStrided(mem, int64_t{S0} + static_cast<int32_t>(k.sa), k.sstep, groups, 4);
   prepareStrided(mem, olo, 1, static_cast<uint64_t>(ohi - olo + 1), 1);
 
-  uint8_t* const base = mem.host(0);
+  const MemBase base{mem};
   const uint32_t passBytes = groups * static_cast<uint32_t>(k.stride);
   auto pass = [&](uint32_t p) {
     float out[3];
@@ -1155,7 +1163,7 @@ bool CPU::execFloatLoop(const FloatLoop& k, uint32_t& pc, uint64_t& n, uint64_t 
   if (k.kind == FloatLoop::QUANT) mem.prepare(Y0, it);
   if (three) mem.prepare(Z0, bytes);
 
-  uint8_t* const base = mem.host(0);
+  const MemBase base{mem};
   const uint32_t last = static_cast<uint32_t>(it - 1);
   switch (k.kind) {
     case FloatLoop::AXPY: {

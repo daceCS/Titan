@@ -81,6 +81,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--borde
   <div class="links">
     <a href="index.html">Home</a>
     <a href="index.html#install">Download</a>
+    <a href="app/">Try online</a>
     <a href="https://github.com/daceCS/Titan">Source</a>
   </div>
 </nav>
@@ -91,6 +92,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--borde
   <a href="#install">Install</a>
   <a href="#first">Your first program</a>
   <a href="#workspace">Files and folders</a>
+  <a href="#browser">Titan in the browser</a>
   <b>The IDE</b>
   <a href="#ide">Layout</a>
   <a href="#toolbar">Toolbar and shortcuts</a>
@@ -126,6 +128,9 @@ program to image recognition with the webcam.</p>
 
 <!-- ============================================================ -->
 <h2 id="install">Install</h2>
+<p>Titan also runs <a href="app/">in your browser</a>, with nothing to install. After one visit it works offline.
+It has the MIPS simulator and the IDE, but no AI chat and no ARM, x86 or RISC-V targets, and your programs are
+kept in the browser instead of a folder (see <a href="#browser">Titan in the browser</a>).</p>
 <h3>macOS (13.3 or later, Apple Silicon or Intel)</h3>
 <ol>
   <li>Download <a href="https://github.com/daceCS/Titan/releases/latest/download/Titan-macOS.zip"><code>Titan-macOS.zip</code></a> and open it.</li>
@@ -457,6 +462,24 @@ titan h                                  <span class="c"># all options</span></c
   <tr><td>12</td><td>read char</td><td>40–44</td><td>random numbers (exactly as <code>java.util.Random</code>)</td></tr>
   <tr><td></td><td></td><td>50–59</td><td>dialogs (fall back to Run I/O)</td></tr>
 </table>
+
+<!-- ============================================================ -->
+<h2 id="browser">Titan Lite: Titan in the browser</h2>
+<p>Titan Lite, the <a href="app/">online version</a>, is the same IDE with the same MIPS simulator, compiled to WebAssembly. Nothing
+is installed and nothing is sent anywhere: the simulator runs in your browser.</p>
+<ul>
+  <li><b>Offline.</b> Open it once with a network connection. After that it opens without one, until you clear the
+    site's data. The first visit reloads the page once; that is normal.</li>
+  <li><b>Your programs</b> are kept in the browser (IndexedDB), in a <code>Titan</code> folder that starts with the
+    examples. There is no folder on your disk, and clearing the site's data deletes them. Copy anything that
+    matters out of the editor.</li>
+  <li><b>Speed.</b> About half the speed of the app: roughly 500 to 700 million instructions per second.</li>
+  <li><b>Not there:</b> AI Chat and MCP (a web page cannot start coding agents), and the ARM, x86 and RISC-V targets.
+    The Tools menu, Backstep, the Pipeline Simulator and the camera work as in the app (the camera needs
+    permission, as on any site).</li>
+  <li><b>Browsers:</b> a current Chrome, Edge, Firefox or Safari. Private windows in some browsers turn off service
+    workers, which the page needs; Titan then says so instead of starting.</li>
+</ul>
 
 <!-- ============================================================ -->
 <h2 id="troubleshooting">Troubleshooting</h2>

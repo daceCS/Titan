@@ -9,6 +9,18 @@
 #include <string>
 
 #include <cstdio>
+#include <vector>
+
+// The browser build (WebAssembly) cannot reserve 4 GiB of address space, so there the
+// simulated memory is a table of 1 MiB chunks that are allocated the first time they are
+// written. Define TITAN_CHUNKED_MEM=1 to test this layout natively.
+#ifndef TITAN_CHUNKED_MEM
+#ifdef __EMSCRIPTEN__
+#define TITAN_CHUNKED_MEM 1
+#else
+#define TITAN_CHUNKED_MEM 0
+#endif
+#endif
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -36,8 +48,8 @@ struct DecodedInst {
 };
 
 constexpr uint32_t PAGE_SHIFT = 12;
-constexpr uint32_t PAGE_SIZE = 1u << PAGE_SHIFT;
-constexpr uint32_t PAGE_MASK = PAGE_SIZE - 1;
+constexpr uint32_t MEM_PAGE_SIZE = 1u << PAGE_SHIFT;
+constexpr uint32_t PAGE_MASK = MEM_PAGE_SIZE - 1;
 constexpr uint32_t NUM_PAGES = 1u << (32 - PAGE_SHIFT);
 
 // The whole 4 GiB address space is one lazily committed anonymous mapping, so an
@@ -50,14 +62,18 @@ constexpr uint32_t NUM_PAGES = 1u << (32 - PAGE_SHIFT);
 class Memory {
  public:
   Memory() {
-#ifdef _WIN32
+#if TITAN_CHUNKED_MEM
+    zero_ = static_cast<uint8_t*>(calloc(1, kChunk));
+    if (!zero_) abort();
+    for (uint32_t i = 0; i < kChunks; i++) chunk_[i] = zero_;
+#elif defined(_WIN32)
     void* p = VirtualAlloc(nullptr, kSpan, MEM_RESERVE, PAGE_NOACCESS);
     if (!p) {
       fprintf(stderr, "cannot reserve the 4 GiB simulated address space (error %lu)\n", GetLastError());
       abort();
     }
     base_ = static_cast<uint8_t*>(p);
-    ready_ = static_cast<uint8_t*>(calloc(kChunks, 1));
+    ready_ = static_cast<uint8_t*>(calloc(kWinChunks, 1));
     registerSpan(base_);
 #else
     void* p = mmap(nullptr, kSpan, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
@@ -72,7 +88,10 @@ class Memory {
   ~Memory() {
     for (uint32_t i = 0; i < NUM_PAGES; i++) free(dec_[i]);
     free(dec_);
-#ifdef _WIN32
+#if TITAN_CHUNKED_MEM
+    for (uint8_t* b : blocks_) free(b);
+    free(zero_);
+#elif defined(_WIN32)
     unregisterSpan(base_);
     VirtualFree(base_, 0, MEM_RELEASE);
     free(ready_);
@@ -86,7 +105,9 @@ class Memory {
   // Host pointer for a simulated address (valid for reads and writes of up to 8 bytes).
   // Host code that reads or writes more than that through it (a library copy, a
   // native kernel) must call prepare on the range first.
-  inline uint8_t* host(uint32_t a) const { return base_ + a; }
+  // (In the chunked layout the pointer is valid up to the end of the chunk; a native
+  // kernel that reads or writes a longer range calls prepare on it first.)
+  inline uint8_t* host(uint32_t a) const { return rp(a); }
 
   // Makes [a, a + n) safe for any host code. Only needed on Windows: there a first
   // touch of a chunk faults and lazyCommit resumes the faulting instruction with
@@ -96,10 +117,13 @@ class Memory {
   // zeros for half its data. Single loads and stores compiled into Titan use only
   // integer and SSE registers and may still rely on lazyCommit.
   inline void prepare(uint32_t a, uint64_t n) const {
-#ifdef _WIN32
+#if TITAN_CHUNKED_MEM
+    if (n == 0) return;
+    const_cast<Memory*>(this)->makeContiguous(a, std::min<uint64_t>(n, (uint64_t{1} << 32) - a));
+#elif defined(_WIN32)
     if (n == 0) return;
     const uint64_t last = std::min<uint64_t>(uint64_t{a} + n, kSpan) - 1;
-    for (uint64_t c = a >> kChunkShift; c <= last >> kChunkShift; c++)
+    for (uint64_t c = a >> kWinShift; c <= last >> kWinShift; c++)
       if (!ready_[c]) commitChunk(static_cast<uint32_t>(c));
 #else
     (void)a;
@@ -109,15 +133,23 @@ class Memory {
 
   inline uint32_t r32(uint32_t a) const {
     uint32_t v;
-    memcpy(&v, base_ + a, 4);
+#if TITAN_CHUNKED_MEM
+    if (__builtin_expect((a & kChunkMask) > kChunkMask - 3, 0)) {  // straddles two chunks
+      return r8(a) | r8(a + 1) << 8 | r8(a + 2) << 16 | uint32_t{r8(a + 3)} << 24;
+    }
+#endif
+    memcpy(&v, rp(a), 4);
     return v;
   }
   inline uint16_t r16(uint32_t a) const {
     uint16_t v;
-    memcpy(&v, base_ + a, 2);
+#if TITAN_CHUNKED_MEM
+    if (__builtin_expect((a & kChunkMask) == kChunkMask, 0)) return static_cast<uint16_t>(r8(a) | r8(a + 1) << 8);
+#endif
+    memcpy(&v, rp(a), 2);
     return v;
   }
-  inline uint8_t r8(uint32_t a) const { return base_[a]; }
+  inline uint8_t r8(uint32_t a) const { return *rp(a); }
 
   // A decode can depend on up to 4 KiB of the words after it (fused steps, runs
   // of them, loop kernels), so a store clears all decodes of its page and of the
@@ -129,25 +161,47 @@ class Memory {
     if (__builtin_expect(pg > 0 && dec_[pg - 1] != nullptr, 0)) clearPage(pg - 1);
   }
   void clearPage(uint32_t pg) {
-    if (dec_[pg]) memset(dec_[pg], 0, (PAGE_SIZE / 4) * sizeof(DecodedInst));
+    if (dec_[pg]) memset(dec_[pg], 0, (MEM_PAGE_SIZE / 4) * sizeof(DecodedInst));
   }
   inline void w32(uint32_t a, uint32_t v) {
-    memcpy(base_ + a, &v, 4);
+#if TITAN_CHUNKED_MEM
+    if (__builtin_expect((a & kChunkMask) > kChunkMask - 3, 0)) {
+      for (int i = 0; i < 4; i++) w8(a + i, static_cast<uint8_t>(v >> (8 * i)));
+      return;
+    }
+#endif
+    memcpy(wp(a), &v, 4);
     invalidate(a);
   }
   inline void w16(uint32_t a, uint16_t v) {
-    memcpy(base_ + a, &v, 2);
+#if TITAN_CHUNKED_MEM
+    if (__builtin_expect((a & kChunkMask) == kChunkMask, 0)) {
+      w8(a, static_cast<uint8_t>(v));
+      w8(a + 1, static_cast<uint8_t>(v >> 8));
+      return;
+    }
+#endif
+    memcpy(wp(a), &v, 2);
     invalidate(a);
   }
   inline void w8(uint32_t a, uint8_t v) {
-    base_[a] = v;
+    *wp(a) = v;
     invalidate(a);
   }
 
   void writeBytes(uint32_t a, const void* src, size_t n) {
     if (n == 0) return;
+#if TITAN_CHUNKED_MEM
+    for (size_t off = 0; off < n;) {  // chunk by chunk: they need not be next to each other
+      uint32_t at = a + static_cast<uint32_t>(off);
+      size_t part = std::min<size_t>(n - off, kChunk - (at & kChunkMask));
+      memcpy(wp(at), static_cast<const uint8_t*>(src) + off, part);
+      off += part;
+    }
+#else
     prepare(a, n);
     memcpy(base_ + a, src, n);
+#endif
     uint64_t end = static_cast<uint64_t>(a) + n;  // clear decodes page by page, and the page before
     if ((a >> PAGE_SHIFT) > 0) clearPage((a >> PAGE_SHIFT) - 1);
     for (uint64_t pg = a >> PAGE_SHIFT; (pg << PAGE_SHIFT) < end && pg < NUM_PAGES; pg++)
@@ -155,8 +209,17 @@ class Memory {
   }
 
   void readBytes(uint32_t a, void* dst, size_t n) const {
+#if TITAN_CHUNKED_MEM
+    for (size_t off = 0; off < n;) {
+      uint32_t at = a + static_cast<uint32_t>(off);
+      size_t part = std::min<size_t>(n - off, kChunk - (at & kChunkMask));
+      memcpy(static_cast<uint8_t*>(dst) + off, rp(at), part);
+      off += part;
+    }
+#else
     prepare(a, n);
     memcpy(dst, base_ + a, n);
+#endif
   }
 
   std::string readCString(uint32_t a, size_t maxLen = 1u << 24) const {
@@ -172,11 +235,76 @@ class Memory {
   // Returns the decode cache for the page containing a (allocating it).
   DecodedInst* decodeCache(uint32_t a) {
     DecodedInst*& d = dec_[a >> PAGE_SHIFT];
-    if (!d) d = static_cast<DecodedInst*>(calloc(PAGE_SIZE / 4, sizeof(DecodedInst)));
+    if (!d) d = static_cast<DecodedInst*>(calloc(MEM_PAGE_SIZE / 4, sizeof(DecodedInst)));
     return d;
   }
 
  private:
+#if TITAN_CHUNKED_MEM
+  static constexpr uint32_t kChunkShift = 20;  // 1 MiB
+  static constexpr uint32_t kChunk = 1u << kChunkShift;
+  static constexpr uint32_t kChunkMask = kChunk - 1;
+  static constexpr uint32_t kChunks = 1u << (32 - kChunkShift);
+  static constexpr size_t kSlab = 16;  // chunks taken from the allocator at a time
+
+  inline uint8_t* rp(uint32_t a) const { return chunk_[a >> kChunkShift] + (a & kChunkMask); }
+  inline uint8_t* wp(uint32_t a) {
+    uint8_t*& c = chunk_[a >> kChunkShift];
+    if (__builtin_expect(c == zero_, 0)) c = newChunks(1);
+    return c + (a & kChunkMask);
+  }
+  // n zeroed chunks in one piece. Chunks made one after the other sit side by side (they come
+  // from one slab), so memory that grows upward, such as the heap, stays contiguous.
+  uint8_t* newChunks(size_t n) {
+    if (n <= kSlab) {
+      if (slabLeft_ < n) {
+        slab_ = static_cast<uint8_t*>(calloc(kSlab, kChunk));
+        if (!slab_) {
+          fprintf(stderr, "out of memory for the simulated address space\n");
+          abort();
+        }
+        blocks_.push_back(slab_);
+        slabLeft_ = kSlab;
+      }
+      uint8_t* p = slab_;
+      slab_ += n * size_t{kChunk};
+      slabLeft_ -= n;
+      return p;
+    }
+    uint8_t* p = static_cast<uint8_t*>(calloc(n, kChunk));
+    if (!p) {
+      fprintf(stderr, "out of memory for the simulated address space\n");
+      abort();
+    }
+    blocks_.push_back(p);
+    return p;
+  }
+  // Afterwards [a, a + n) can be read and written through host(a). If its chunks are not already
+  // one piece, they are copied into a new one (the old copies stay behind, unused).
+  void makeContiguous(uint32_t a, uint64_t n) {
+    const uint32_t c0 = a >> kChunkShift, c1 = static_cast<uint32_t>((uint64_t{a} + n - 1) >> kChunkShift);
+    bool one = chunk_[c0] != zero_;
+    for (uint32_t c = c0 + 1; c <= c1 && one; c++) one = chunk_[c] == chunk_[c - 1] + kChunk;
+    if (one) return;
+    uint32_t lo = c0, hi = c1;
+    // Take in whole runs of neighbouring chunks, so that a range prepared earlier stays in one piece.
+    while (lo > 0 && chunk_[lo - 1] != zero_ && chunk_[lo - 1] + kChunk == chunk_[lo]) lo--;
+    while (hi + 1 < kChunks && chunk_[hi + 1] != zero_ && chunk_[hi] + kChunk == chunk_[hi + 1]) hi++;
+    uint8_t* p = newChunks(hi - lo + 1);
+    for (uint32_t c = lo; c <= hi; c++) {
+      if (chunk_[c] != zero_) memcpy(p + size_t{c - lo} * kChunk, chunk_[c], kChunk);
+      chunk_[c] = p + size_t{c - lo} * kChunk;
+    }
+  }
+  uint8_t* chunk_[kChunks];
+  uint8_t* zero_ = nullptr;  // the shared all-zero chunk that unwritten memory reads from
+  uint8_t* slab_ = nullptr;
+  size_t slabLeft_ = 0;
+  std::vector<uint8_t*> blocks_;
+#else
+  inline uint8_t* rp(uint32_t a) const { return base_ + a; }
+  inline uint8_t* wp(uint32_t a) { return base_ + a; }
+#endif
 #ifdef _WIN32
   // Spans of all live Memory objects (the GUI keeps one per session), checked by
   // the exception handler. A fault inside a span commits the 64 KiB chunk around
@@ -222,19 +350,23 @@ class Memory {
   }
   // Commits chunk c (zero-filled; committing a committed chunk changes nothing).
   void commitChunk(uint32_t c) const {
-    const size_t off = size_t{c} << kChunkShift;
-    if (!VirtualAlloc(base_ + off, std::min<size_t>(size_t{1} << kChunkShift, kSpan - off), MEM_COMMIT, PAGE_READWRITE)) {
+    const size_t off = size_t{c} << kWinShift;
+    if (!VirtualAlloc(base_ + off, std::min<size_t>(size_t{1} << kWinShift, kSpan - off), MEM_COMMIT, PAGE_READWRITE)) {
       fprintf(stderr, "out of memory committing simulated memory (error %lu)\n", GetLastError());
       abort();
     }
     ready_[c] = 1;
   }
-  static constexpr uint32_t kChunkShift = 16;  // 64 KiB, as lazyCommit commits
+  static constexpr uint32_t kWinShift = 16;  // 64 KiB, as lazyCommit commits
   uint8_t* ready_ = nullptr;  // per chunk: committed by commitChunk
 #endif
+#if !TITAN_CHUNKED_MEM
   // 4 GiB plus slack, so an access that starts near the top of the space stays mapped.
   static constexpr size_t kSpan = (size_t{1} << 32) + 65536;
-  static constexpr size_t kChunks = kSpan >> 16;
+  static constexpr size_t kWinChunks = kSpan >> 16;
+#endif
+#if !TITAN_CHUNKED_MEM
   uint8_t* base_;
+#endif
   DecodedInst** dec_;
 };

@@ -44,9 +44,73 @@ uint32_t pickChunk(Instance& in) {
   }
 }
 
+// The browser build keeps memory in 1 MiB chunks that need not be next to each other; prepare()
+// makes a range one piece without losing what was written, and an access may straddle a
+// chunk boundary. Checks both on whatever layout this build uses (always passes the flat one).
+int chunkTests() {
+  int bad = 0;
+  Memory m;
+  const uint32_t mib = 1u << 20;
+  // words stored just before a boundary, in chunks that are not neighbours in the host
+  m.w32(5 * mib - 8, 0x11223344);
+  m.w32(9 * mib, 0x55667788);
+  m.w8(7 * mib + 1, 0x42);
+  // an unaligned word across a boundary (what ulw/usw do), read and written both ways
+  m.w32(5 * mib - 2, 0xa1b2c3d4);
+  if (m.r32(5 * mib - 2) != 0xa1b2c3d4 || m.r16(5 * mib - 1) != 0xb2c3 || m.r8(5 * mib) != 0xb2) {
+    printf("FAIL word across a chunk boundary\n");
+    bad++;
+  }
+  m.w16(6 * mib - 1, 0xbeef);
+  if (m.r16(6 * mib - 1) != 0xbeef) {
+    printf("FAIL halfword across a chunk boundary\n");
+    bad++;
+  }
+  // make 5..9 one piece: everything keeps its value, the rest reads as zero and can be written
+  m.prepare(5 * mib - 8, 5 * mib + 16);
+  const uint8_t* p = m.host(5 * mib - 8);
+  uint32_t w;
+  memcpy(&w, p, 4);
+  if (w != 0x11223344 || m.r32(9 * mib) != 0x55667788 || m.r8(7 * mib + 1) != 0x42) {
+    printf("FAIL data lost when a range was made contiguous\n");
+    bad++;
+  }
+  // through host() the range is one piece, from the first to the last byte
+  memcpy(m.host(5 * mib - 8) + 3 * mib, "span", 4);
+  if (m.r8(8 * mib - 8) != 's' || m.r8(8 * mib - 5) != 'n') {
+    printf("FAIL host() range is not one piece\n");
+    bad++;
+  }
+  // a second range overlapping the first must not break it
+  m.prepare(9 * mib - 4, 3 * mib);
+  memcpy(m.host(5 * mib - 8) + 3 * mib, "SPAN", 4);
+  if (m.r8(8 * mib - 8) != 'S' || m.r8(8 * mib - 5) != 'N' || m.r32(9 * mib) != 0x55667788) {
+    printf("FAIL overlapping prepare broke an earlier range\n");
+    bad++;
+  }
+  // bulk copies across boundaries
+  std::vector<uint8_t> big(3 * mib + 123), back(big.size());
+  for (auto& b : big) b = static_cast<uint8_t>(next());
+  m.writeBytes(0x10010000 - 77, big.data(), big.size());
+  m.readBytes(0x10010000 - 77, back.data(), back.size());
+  if (big != back) {
+    printf("FAIL bulk copy across chunks\n");
+    bad++;
+  }
+  // untouched memory is still zero, and reading it does not make it writable-shared
+  Memory z;
+  z.w32(0x2000, 7);
+  if (m.r32(0x2000) != 0 || z.r32(0x2000) != 7) {
+    printf("FAIL instances share memory\n");
+    bad++;
+  }
+  return bad;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (int b = chunkTests()) return b;
   const int rounds = argc > 1 ? atoi(argv[1]) : 300;
   std::vector<std::unique_ptr<Instance>> live;
   int created = 0, writes = 0, bad = 0;

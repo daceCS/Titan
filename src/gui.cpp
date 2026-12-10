@@ -1254,6 +1254,21 @@ int guiApiLocal(const std::string& method, const std::string& target, const std:
   return r.code;
 }
 
+int guiApiBrowser(const std::string& method, const std::string& target, const std::string& body, std::string& out,
+                  std::string& type) {
+  static Session session;
+  Request req;
+  req.method = method;
+  req.body = body;
+  req.host = "127.0.0.1";  // the page is the only caller
+  req.client = "web";
+  parseTarget(target, req);
+  Response r = handle(session, req, "");
+  out = std::move(r.body);
+  type = r.type;
+  return r.code;
+}
+
 int guiApiRemote(int port, const std::string& method, const std::string& target, const std::string& body,
                  std::string& out) {
   startSockets();

@@ -12,3 +12,8 @@ int guiDiscoveredPort();
 int guiApiLocal(const std::string& method, const std::string& target, const std::string& body, std::string& out);
 int guiApiRemote(int port, const std::string& method, const std::string& target, const std::string& body,
                  std::string& out);
+
+// The browser build: the IDE's HTTP API called in this process, returning the status, the body
+// and its content type (see src/web.cpp).
+int guiApiBrowser(const std::string& method, const std::string& target, const std::string& body, std::string& out,
+                  std::string& type);
