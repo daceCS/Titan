@@ -272,6 +272,17 @@ static inline int64_t dotI32I8(const uint8_t* w, const int8_t* b, uint32_t L) {
   return s;
 }
 
+// Native kernels read and write simulated memory in bulk, so they commit what
+// they touch first (see Memory::prepare): count accesses of width bytes, step
+// apart, from first.
+static void prepareStrided(const Memory& mem, int64_t first, int64_t step, uint64_t count, uint32_t width) {
+  if (count == 0) return;
+  const int64_t end = first + step * static_cast<int64_t>(count - 1);
+  const int64_t lo = std::max<int64_t>(std::min(first, end), 0);
+  const int64_t hi = std::min<int64_t>(std::max(first, end) + width - 1, 0xffffffffLL);
+  if (lo <= hi) mem.prepare(static_cast<uint32_t>(lo), static_cast<uint64_t>(hi - lo + 1));
+}
+
 // ---------------------------------------------------------------- decoder
 
 // Decodes the instruction at addr, fusing it with the next two when they form
@@ -494,8 +505,10 @@ bool CPU::execLoop(const LoopKernel& k, uint32_t& pc, uint64_t& n, uint64_t limi
   auto inRange = [&](uint32_t base, uint32_t off, int64_t step, uint32_t width, uint32_t align) {
     int64_t first = static_cast<int64_t>(base) + static_cast<int32_t>(off);
     int64_t last = first + step * static_cast<int64_t>(it - 1) + width - 1;
-    return first >= layout::TEXT_BASE && last < static_cast<int64_t>(layout::MMIO_BASE) && first % align == 0 &&
-           step % align == 0;
+    bool ok = first >= layout::TEXT_BASE && last < static_cast<int64_t>(layout::MMIO_BASE) && first % align == 0 &&
+              step % align == 0;
+    if (ok) prepareStrided(mem, first, step, it, width);
+    return ok;
   };
   if (!inRange(A0, k.o1, k.stride, 4 * k.R, 4) || !inRange(X0, k.o2, k.xstep, k.R, 1) ||
       !inRange(S0, k.sa, k.sstep, 4, 4))
@@ -729,6 +742,11 @@ bool CPU::execMatVec(const MatVecLoop& m, uint32_t& pc, uint64_t& n, uint64_t li
       olo < layout::EXTERN_BASE || ohi >= int64_t{layout::KTEXT_BASE} || !apart(olo, ohi, wlo, whi) ||
       !apart(olo, ohi, xlo, xhi) || !apart(olo, ohi, slo, shi))
     return false;
+  prepareStrided(mem, int64_t{A0} + static_cast<int32_t>(k.o1), k.stride, steps, 4 * k.R);
+  for (int i = 0; i < k.K; i++) prepareStrided(mem, int64_t{A0} + static_cast<int32_t>(k.c[i]), k.stride, steps, 4);
+  prepareStrided(mem, int64_t{X0} + static_cast<int32_t>(k.o2), k.xstep, groups, k.R);
+  prepareStrided(mem, int64_t{S0} + static_cast<int32_t>(k.sa), k.sstep, groups, 4);
+  prepareStrided(mem, olo, 1, static_cast<uint64_t>(ohi - olo + 1), 1);
 
   uint8_t* const base = mem.host(0);
   const uint32_t passBytes = groups * static_cast<uint32_t>(k.stride);
@@ -1131,6 +1149,11 @@ bool CPU::execFloatLoop(const FloatLoop& k, uint32_t& pc, uint64_t& n, uint64_t 
   if (k.kind == FloatLoop::QUANT &&
       !(Y0 >= layout::EXTERN_BASE && uint64_t{Y0} + it <= layout::KTEXT_BASE))
     return false;
+
+  mem.prepare(X0, bytes);
+  if (two) mem.prepare(Y0, bytes);
+  if (k.kind == FloatLoop::QUANT) mem.prepare(Y0, it);
+  if (three) mem.prepare(Z0, bytes);
 
   uint8_t* const base = mem.host(0);
   const uint32_t last = static_cast<uint32_t>(it - 1);
@@ -1748,6 +1771,8 @@ StopReason CPU::runImpl(int64_t maxSteps, bool skipBp) {
                 if (n + 3 * L - 1 <= limit && !(a1 & 3) && e1 >= a1 && e2 >= b1 &&
                     a1 - layout::TEXT_BASE < SPAN && e1 - layout::TEXT_BASE < SPAN &&
                     b1 - layout::TEXT_BASE < SPAN && e2 - layout::TEXT_BASE < SPAN) {
+                  mem.prepare(a1, 4 * L);
+                  mem.prepare(b1, L);
                   const uint8_t* wp = mem.host(a1);
                   const int8_t* bp = reinterpret_cast<const int8_t*>(mem.host(b1));
                   int64_t sum = dotI32I8(wp, bp, L);
