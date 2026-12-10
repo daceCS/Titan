@@ -10,7 +10,7 @@
 // The same file is the page's script (it registers itself) and the worker.
 if (typeof window === "undefined") {
   // (inside this branch: on the page, this file is a plain script and must not add globals)
-  const BUILD = "1330760996";  // replaced by `make web` with a hash of the files, so a new build installs
+  const BUILD = "3311226467";  // replaced by `make web` with a hash of the files, so a new build installs
   const CACHE = "titan-" + BUILD;
   const FILES = ["./", "index.html", "titan.js", "titan.wasm", "engine.js", "shim.js", "sw.js", "icon.png"];
   const isolate = (resp) => {

@@ -1,5 +1,9 @@
 // Runs before the IDE page. The page talks to its simulator with fetch("/api/..."); in the
 // browser build there is no server, so those calls go to the simulator running in engine.js.
+// The page checks this to leave out what the browser build cannot do (see LITE in index.html).
+window.TITAN_LITE = true;
+document.documentElement.classList.add("lite");
+
 (() => {
   const banner = (html) => {
     const d = document.createElement("div");
@@ -56,8 +60,4 @@
     return new Response(m.body, { status: m.status, headers: { "content-type": m.type } });
   };
 
-  // What the browser build does not have: coding agents run local programs, which a page cannot start.
-  const hide = document.createElement("style");
-  hide.textContent = "#actChat, #chat { display: none !important; }";
-  document.head.appendChild(hide);
 })();

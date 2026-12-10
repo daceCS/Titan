@@ -62,6 +62,11 @@ header { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding:
   background: var(--titlebar); color: var(--titlebar-fg); border-bottom: 1px solid var(--border); font-size: 12px; }
 header .brand { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-right: 8px; }
 header .brand svg { width: 16px; height: 16px; }
+/* Titan Lite (the browser build, see web/shim.js): a badge, and none of what a browser cannot do. */
+.litebadge { display: none; margin-left: 2px; padding: 0 6px; border-radius: 9px; background: #c47a28; color: #fff;
+  font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 16px; cursor: help; }
+.lite .litebadge { display: inline-block; }
+.lite #actChat, .lite #chat, .lite #targetLbl, .lite #targetBoards, .lite #xOpen, .lite #xEmptyOpen { display: none !important; }
 header .sep { width: 1px; height: 18px; background: var(--border); margin: 0 6px; }
 button { background: var(--btn2); color: var(--btn2-fg); border: 1px solid transparent; border-radius: 2px; padding: 3px 10px; cursor: pointer; line-height: 18px; }
 button:hover:not(:disabled) { background: var(--btn2-hover); }
@@ -431,7 +436,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 </head>
 <body>
 <header>
-  <span class="brand"><svg viewBox="0 0 16 16"><defs><radialGradient id="tg" cx="35%" cy="32%" r="75%"><stop offset="0" stop-color="#f6b45a"/><stop offset=".55" stop-color="#c47a28"/><stop offset="1" stop-color="#4a2a0c"/></radialGradient></defs><circle cx="8" cy="8" r="7" fill="url(#tg)"/></svg>Titan</span>
+  <span class="brand"><svg viewBox="0 0 16 16"><defs><radialGradient id="tg" cx="35%" cy="32%" r="75%"><stop offset="0" stop-color="#f6b45a"/><stop offset=".55" stop-color="#c47a28"/><stop offset="1" stop-color="#4a2a0c"/></radialGradient></defs><circle cx="8" cy="8" r="7" fill="url(#tg)"/></svg>Titan<span class="litebadge" title="Titan Lite runs in your browser: the MIPS simulator and IDE, without the coding agents, the other machines (ARM, x86, RISC-V) or folders on disk">Lite</span></span>
   <span class="menuwrap"><button id="btnFile" title="New, open and save files">File ▾</button><div class="menu" id="fileMenu"></div></span>
   <button id="btnSave" title="Save (Ctrl/Cmd+S)">Save</button>
   <span class="sep"></span>
@@ -441,7 +446,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
   <button id="btnBack" title="Undo the last instruction (F8)">Backstep<kbd>F8</kbd></button>
   <button id="btnPause" title="Pause (F9)">Pause<kbd>F9</kbd></button>
   <button id="btnReset" title="Reset (F12)">Reset<kbd>F12</kbd></button>
-  <label class="inline" title="Which machine to simulate. Auto uses a 'target: id' comment in the file, or MIPS.">Target
+  <label class="inline" id="targetLbl" title="Which machine to simulate. Auto uses a 'target: id' comment in the file, or MIPS.">Target
     <select id="targetSel"><option value="">Auto</option></select></label>
   <button id="targetBoards" title="Create, copy or edit a board: its CPU, memory map and clock (saved as a board file)">Boards…</button>
   <label class="inline" title="Run speed">Speed
@@ -649,6 +654,7 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+const LITE = !!window.TITAN_LITE;  // the browser build: no agents, other machines or folders on disk
 const hex = v => "0x" + (v >>> 0).toString(16).padStart(8, "0");
 // The encoding of one instruction: 2 bytes for Thumb, up to the first 4 shown for longer x86 ones.
 const codeHex = (w, size) => !size || size === 4 ? hex(w) :
@@ -755,7 +761,7 @@ function gotoLine(line) {
 
 function updateFileLabel() {
   $("fileLabel").textContent = (S.path || "untitled.asm") + (S.dirty ? " •" : "");
-  document.title = (S.dirty ? "• " : "") + (S.path || "untitled.asm") + " — Titan";
+  document.title = (S.dirty ? "• " : "") + (S.path || "untitled.asm") + (LITE ? " — Titan Lite" : " — Titan");
   // redraw the Explorer only when the open file or its unsaved dot changes
   if (X.shown !== S.path + "|" + S.dirty) { X.shown = S.path + "|" + S.dirty; renderExplorer(); }
 }
@@ -1496,16 +1502,16 @@ function showExplorer(on) { setSide(on ? "explorer" : null); }
 $("actExplorer").addEventListener("click", () => setSide(sideView() === "explorer" ? null : "explorer"));
 $("actChat").addEventListener("click", () => setSide(sideView() === "chat" ? null : "chat"));
 document.addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") { e.preventDefault(); openDialog("folder"); return; }
+  if (!LITE && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") { e.preventDefault(); openDialog("folder"); return; }
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
   const k = e.key.toLowerCase();
   if (k === "b") { e.preventDefault(); setSide(sideView() ? null : localStorage.getItem("mips.side") || "explorer"); }
-  else if (k === "o") { e.preventDefault(); openDialog("file"); }
+  else if (k === "o") { e.preventDefault(); if (!LITE) openDialog("file"); }
   else if (k === "n") { e.preventDefault(); startNewFile(); }
 });
 (() => {
   if (localStorage.getItem("mips.explorer.hidden") === "1") showExplorer(false);
-  else if (localStorage.getItem("mips.side") === "chat") setSide("chat");
+  else if (!LITE && localStorage.getItem("mips.side") === "chat") setSide("chat");
 })();
 
 /* ---------- File menu, Open File / Open Folder, recent folders ---------- */
@@ -1523,16 +1529,16 @@ function renderFileMenu() {
   const item = (act, label, kb) => `<button class="mi" data-act="${act}"><span>${label}</span>${kb ? `<span class="kb">${KEY(kb)}</span>` : ""}</button>`;
   $("fileMenu").innerHTML =
     item("new", "New File", "Ctrl+N") +
-    '<div class="msep"></div>' +
+    (LITE ? "" : '<div class="msep"></div>' +
     item("openFile", "Open File…", "Ctrl+O") +
-    item("openFolder", "Open Folder…", "Ctrl+Shift+O") +
-    (rec.length ? '<div class="msep"></div><div class="mhead">Open Recent</div>' +
+    item("openFolder", "Open Folder…", "Ctrl+Shift+O")) +
+    (!LITE && rec.length ? '<div class="msep"></div><div class="mhead">Open Recent</div>' +
       rec.map(p => `<button class="recent" data-recent="${esc(p)}" title="${esc(p)}">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}<small>${esc(p)}</small></button>`).join("") : "") +
     '<div class="msep"></div>' +
     item("save", "Save", "Ctrl+S") +
-    '<div class="msep"></div>' +
+    (LITE ? "" : '<div class="msep"></div>' +
     item("chat", "AI Chat", "") +
-    item("agent", "Connect Coding Agents…", "");
+    item("agent", "Connect Coding Agents…", ""));
 }
 $("btnFile").addEventListener("click", e => {
   e.stopPropagation();

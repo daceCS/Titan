@@ -73,7 +73,9 @@ What is different from the app:
 
 - **MIPS only.** Unicorn and Keystone are not part of this build, so there are no ARM, x86 or RISC-V
   targets.
-- **No AI chat or MCP.** A web page cannot start the coding agents; the chat panel is hidden.
+- **Marked Lite, with what cannot work left out.** The page shows a Lite badge by the name and drops the AI chat and
+  MCP setup (a web page cannot start the coding agents), the Target menu and Boards, and Open File / Open Folder.
+  `window.TITAN_LITE`, set by `web/shim.js`, switches this on in `src/gui/index.html`.
 - **The workspace is in the browser.** Programs live in a `/Titan` folder in the simulator's memory, copied
   to IndexedDB after every save, so they stay until the site's data is cleared. The sample programs are added
   once. Use Save and your own backups for anything that matters; there is no folder on disk.
