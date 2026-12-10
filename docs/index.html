@@ -187,6 +187,25 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
         <td class="r yes">0.092 s<span>765M/s</span></td><td class="r">9.62 s<span>7.3M/s</span></td><td class="r x">105&times; faster</td></tr>
     </table></div>
 
+    <h4 class="bench-isa">Titan Lite <span>in your browser (WebAssembly), vs. the same <a href="https://github.com/specy/mars">@specy/mips</a> 4.3.0</span></h4>
+    <div class="table-scroll"><table class="bench">
+      <tr><th>Program</th><th class="r">Instructions</th><th class="r"><a href="app/">Titan Lite</a></th><th class="r">Titan app</th><th class="r">@specy/mips</th><th class="r">Titan Lite is</th></tr>
+      <tr><td><b>Integer loop</b></td><td class="r">100.0M</td>
+        <td class="r yes">0.121 s<span>826M/s</span></td><td class="r">0.082 s<span>1,220M/s</span></td><td class="r">4.47 s<span>22.4M/s</span></td><td class="r x">37&times; faster</td></tr>
+      <tr><td><b>Sieve</b></td><td class="r">221.2M</td>
+        <td class="r yes">0.308 s<span>718M/s</span></td><td class="r">0.229 s<span>966M/s</span></td><td class="r">12.13 s<span>18.2M/s</span></td><td class="r x">39&times; faster</td></tr>
+      <tr><td><b>Recursive fib(30)</b></td><td class="r">26.9M</td>
+        <td class="r yes">0.056 s<span>481M/s</span></td><td class="r">0.031 s<span>869M/s</span></td><td class="r">1.91 s<span>14.1M/s</span></td><td class="r x">34&times; faster</td></tr>
+      <tr><td><b>Floating point</b></td><td class="r">70.0M</td>
+        <td class="r yes">0.139 s<span>504M/s</span></td><td class="r">0.091 s<span>769M/s</span></td><td class="r">8.65 s<span>8.1M/s</span></td><td class="r x">62&times; faster</td></tr>
+    </table></div>
+    <p class="note">Titan Lite is the browser version: the same simulator and IDE compiled to WebAssembly, about 1.4 to 1.8 times
+      slower than the app. All three columns were measured in one session on an Apple M5, so they differ a little from the
+      table above (run on another day). Titan Lite ran in Chrome through the page's own worker, median of five runs after a
+      warm-up; the app is the command line (<code>titan nc sm stats</code>), median of five; @specy/mips ran once in Node's V8
+      with undo off. Every run printed the same results. The int8 matrix-multiply kernels, which the app runs on several
+      threads, are the biggest gap: Lite reaches 2,800M/s there against 6,500M/s.</p>
+
     <h4 class="bench-isa">RISC-V <span>vs. <a href="https://github.com/specy/rars">@specy/risc-v</a> 4.3.0, RARS compiled to JavaScript; one source file runs on both</span></h4>
     <div class="table-scroll"><table class="bench">
       <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/risc-v</th><th class="r">Titan is</th></tr>
