@@ -104,6 +104,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--borde
   <b>Image recognition</b>
   <a href="#recognizer">Teachable recognizer</a>
   <a href="#own-model">Using your own model</a>
+  <b>Other machines</b>
+  <a href="#targets">Targets and boards</a>
   <b>AI</b>
   <a href="#chat">AI Chat</a>
   <a href="#mcp">Coding agents (MCP)</a>
@@ -340,6 +342,30 @@ Titan runs your own copy of the agent with your own sign-in.</p>
   <li>The built-in chat is not in the Windows build yet; use MCP below instead.</li>
 </ul>
 
+<h2 id="targets">Targets and boards</h2>
+<p>MIPS is the default machine, but Titan can also run ARM, AArch64, x86 and RISC-V programs. Choose the machine with the
+<b>Target</b> menu in the toolbar, with a <code>target: id</code> comment in the first lines of the file, or with
+<code>titan target id file.s</code> on the command line.</p>
+<ul>
+  <li><b>Boards</b> model a real chip and enforce its limits: only its memory exists, flash is read-only, some RAM cannot run code,
+    and an instruction the CPU lacks is refused with its line number. Built in: <code>stm32f1</code>, <code>rp2040</code> (Pico),
+    <code>pi-zero</code>, <code>pi4</code> and <code>esp32c3</code>.</li>
+  <li><b>Instruction sets</b> have no board and no limits: <code>thumb</code>, <code>arm</code>, <code>aarch64</code>,
+    <code>x86</code> and <code>rv32</code>.</li>
+</ul>
+<h3 id="board-files">Your own boards</h3>
+<p>Click <b>Boards…</b> next to the Target menu to build a board from a form: pick the instruction set and CPU, list the memory regions
+(start, size, read-only or writable, executable or not), set the clock, and say which features the CPU lacks. Titan saves it as a small
+JSON file in <code>~/.titan/boards</code> (or the open folder's <code>boards/</code>), and from then on it works like a built-in board.</p>
+<pre><code>{
+  "id": "my-board", "name": "My Board", "base": "thumb", "cpu": "cortex-m4", "clockMHz": 100,
+  "memory": [ { "name": "Flash", "base": "0x08000000", "size": "512K", "access": "rx" },
+              { "name": "SRAM",  "base": "0x20000000", "size": "128K", "access": "rw" } ],
+  "lacks": ["fpu-double"]
+}</code></pre>
+<p>A coding agent can do the same with the MCP tool <code>create_target</code> (see <a href="#mcp">Coding agents</a>), and the Target menu of
+an open window updates when it does. <code>titan check-board file.json</code> checks a file from the command line.</p>
+
 <h2 id="mcp">Coding agents (MCP)</h2>
 <p><code>titan mcp</code> is a <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server, so any coding agent can assemble, run and debug
 MIPS programs. In the Mac app, <b>File ▸ Connect Coding Agents…</b> shows the exact commands with Copy buttons.</p>
@@ -352,7 +378,9 @@ gemini mcp add -s user --trust titan /Applications/Titan.app/Contents/MacOS/tita
 <p>If the IDE is open, the agent works in that window, and you see what it does. Otherwise the server runs a simulator of its own.
 Tools: <code>get_workspace</code>, <code>read_file</code>, <code>write_file</code>, <code>open_folder</code>, <code>assemble</code>, <code>run</code>
 (with input and a time limit), <code>step</code>, <code>send_input</code>, <code>pause</code>, <code>reset</code>, <code>backstep</code>,
-<code>get_state</code>, <code>read_memory</code> and <code>set_breakpoints</code>.</p>
+<code>get_state</code>, <code>read_memory</code> and <code>set_breakpoints</code>. For other machines:
+<code>list_targets</code>, <code>board_options</code>, <code>create_target</code> (define a <a href="#board-files">board</a>: instruction set,
+CPU, memory map, clock) and <code>delete_target</code>.</p>
 
 <!-- ============================================================ -->
 <h2 id="cli">Command line</h2>

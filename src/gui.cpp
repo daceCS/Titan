@@ -61,6 +61,9 @@ static bool sockValid(sock_t s) { return s >= 0; }
 
 namespace {
 
+// Bumped whenever a board file is saved or deleted, so an open IDE page notices boards an agent made.
+std::atomic<unsigned> g_boardsRev{0};
+
 // ---------------------------------------------------------------- helpers
 
 std::string jsonStr(const std::string& s) {
@@ -488,7 +491,7 @@ class Session {
   std::string state(size_t conFrom) {
     auto lk = lockCpu();
     std::ostringstream js;
-    js << "{\"status\":\"" << kStatusNames[status_] << "\",\"message\":" << jsonStr(message_)
+    js << "{\"boardsRev\":" << g_boardsRev.load() << ",\"status\":\"" << kStatusNames[status_] << "\",\"message\":" << jsonStr(message_)
        << ",\"path\":" << jsonStr(path_);
     js << ",\"target\":" << jsonStr(tgt_->info().id);
     if (loaded_) {
@@ -1078,11 +1081,13 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
   if (p == "/api/boards/save" && req.method == "POST") {
     std::string path, e = saveBoardFile(req.body, req.q("folder") == "1", req.q("replace"), &path);
     if (!e.empty()) return err(400, e);
+    g_boardsRev++;
     return Response{200, "application/json", "{\"ok\":true,\"path\":" + jsonStr(path) + "}"};
   }
   if (p == "/api/boards/delete" && req.method == "POST") {
     std::string e = deleteBoardFile(req.q("id"));
     if (!e.empty()) return err(400, e);
+    g_boardsRev++;
     return Response{200, "application/json", "{\"ok\":true}"};
   }
   if (p == "/api/run" && req.method == "POST") {
