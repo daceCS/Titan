@@ -216,6 +216,7 @@ bool Syscalls::dispatch() {
       if (newPtr > layout::HEAP_LIMIT)
         fail("request (" + std::to_string(n) + ") exceeds available heap storage (syscall 9)");
       r[V0] = c_.heapPtr;
+      mem.reserve(c_.heapPtr, newPtr - c_.heapPtr);  // a big block (a model's weights) in one piece, in the browser build
       c_.heapPtr = static_cast<uint32_t>(newPtr);
       break;
     }

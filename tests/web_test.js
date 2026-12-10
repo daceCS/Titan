@@ -68,6 +68,17 @@ async function until(M, pred, what) {
   st = await until(M, (s) => s.status === "done", "inp to finish");
   ok("input", () => assert.ok(st.con.includes("42"), st.con));
 
+  // folders: made empty, listed, refused when they clash or are not valid, and saved into
+  ok("mkdir", () => assert.equal(api(M, "POST", "/api/mkdir?path=" + encodeURIComponent("labs/week1")).status, 200));
+  ok("folders", () => assert.deepEqual(api(M, "GET", "/api/folders").json(), ["labs", "labs/week1"]));
+  ok("mkdir twice", () => assert.equal(api(M, "POST", "/api/mkdir?path=labs").status, 409));
+  ok("mkdir over a file", () => assert.equal(api(M, "POST", "/api/mkdir?path=hello.asm").status, 409));
+  ok("mkdir invalid", () => { for (const bad of ["../x", "/abs", ".hidden", "a/.git", "build", "c:x"]) assert.equal(api(M, "POST", "/api/mkdir?path=" + encodeURIComponent(bad)).status, 400, bad); });
+  ok("save into a new folder", () => {
+    assert.equal(api(M, "POST", "/api/save?path=" + encodeURIComponent("labs/week1/a.asm"), hello).status, 200);
+    assert.ok(api(M, "GET", "/api/files").json().includes("labs/week1/a.asm"));
+  });
+
   // file syscalls: the simulator's own thread works with files while the worker thread waits on it
   const files = `.data\nname: .asciiz "t.txt"\ntxt: .asciiz "hi"\nbuf: .space 8\n.text\nmain: li $v0, 13\n la $a0, name\n li $a1, 1\n syscall\n move $s0, $v0\n li $v0, 15\n move $a0, $s0\n la $a1, txt\n li $a2, 2\n syscall\n li $v0, 16\n move $a0, $s0\n syscall\n li $v0, 13\n la $a0, name\n li $a1, 0\n syscall\n move $s0, $v0\n li $v0, 14\n move $a0, $s0\n la $a1, buf\n li $a2, 2\n syscall\n li $v0, 4\n la $a0, buf\n syscall\n li $v0, 10\n syscall\n`;
   api(M, "POST", "/api/assemble?path=files.asm", files);

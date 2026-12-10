@@ -116,6 +116,16 @@ class Memory {
   // zeroed on some CPUs, so an AVX copy (the C library's memcpy uses one) stores
   // zeros for half its data. Single loads and stores compiled into Titan use only
   // integer and SSE registers and may still rely on lazyCommit.
+  // Called by sbrk with the new block: see reserveChunks. Nothing to do with one big mapping.
+  inline void reserve(uint32_t a, uint64_t n) {
+#if TITAN_CHUNKED_MEM
+    reserveChunks(a, n);
+#else
+    (void)a;
+    (void)n;
+#endif
+  }
+
   inline void prepare(uint32_t a, uint64_t n) const {
 #if TITAN_CHUNKED_MEM
     if (n == 0) return;
@@ -279,6 +289,24 @@ class Memory {
     blocks_.push_back(p);
     return p;
   }
+  // A big sbrk block is taken as one piece up front, so the native kernels never have to copy it into one
+  // later (a model's weights are most of the address space, and a copy would not fit in a browser tab).
+  // The chunks it touches, including the partly used ones at its ends, become one block (what they
+  // already hold is copied in). If the browser has no room for it, chunks are made as they are written.
+  void reserveChunks(uint32_t a, uint64_t n) {
+    constexpr uint64_t kMin = 32;  // chunks: smaller blocks are not worth it
+    const uint64_t c0 = a >> kChunkShift, c1 = (uint64_t{a} + n + kChunkMask) >> kChunkShift;  // chunks [c0, c1)
+    if (c1 - c0 < kMin || c1 > kChunks) return;
+    uint8_t* p = static_cast<uint8_t*>(calloc(c1 - c0, kChunk));
+    if (!p) return;
+    blocks_.push_back(p);
+    for (uint64_t c = c0; c < c1; c++) {
+      uint8_t* to = p + (c - c0) * kChunk;
+      if (chunk_[c] != zero_) memcpy(to, chunk_[c], kChunk);
+      chunk_[c] = to;
+    }
+  }
+
   // Afterwards [a, a + n) can be read and written through host(a). If its chunks are not already
   // one piece, they are copied into a new one (the old copies stay behind, unused).
   void makeContiguous(uint32_t a, uint64_t n) {

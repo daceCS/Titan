@@ -97,6 +97,20 @@ int chunkTests() {
     printf("FAIL bulk copy across chunks\n");
     bad++;
   }
+  // a big sbrk block is reserved in one piece: contiguous without copying, zero, writable end to end
+  Memory blk;
+  blk.reserve(0x10040000, 100u * mib);
+  blk.w32(0x10040000 + 7 * mib + 4, 0xfeedbeef);
+  const uint8_t* b0 = blk.host(0x10041000);
+  blk.prepare(0x10041000, 90u * mib);  // must not move anything
+  if (blk.host(0x10041000) != b0 || blk.host(0x10041000 + 80u * mib) != b0 + 80u * mib) {
+    printf("FAIL reserved block is not one piece\n");
+    bad++;
+  }
+  if (blk.r32(0x10040000 + 7 * mib + 4) != 0xfeedbeef || blk.r32(0x10040000 + 60 * mib) != 0) {
+    printf("FAIL reserved block contents\n");
+    bad++;
+  }
   // untouched memory is still zero, and reading it does not make it writable-shared
   Memory z;
   z.w32(0x2000, 7);

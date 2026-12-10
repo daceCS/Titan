@@ -79,6 +79,8 @@ What is different from the app:
 - **The workspace is in the browser.** Programs live in a `/Titan` folder in the simulator's memory, copied
   to IndexedDB after every save, so they stay until the site's data is cleared. The sample programs are added
   once. Use Save and your own backups for anything that matters; there is no folder on disk.
+- **Folders and uploads.** The Explorer can make folders (empty ones too) and take `.asm`/`.s` files or whole folders by
+  upload or drag and drop (`/api/folders`, `/api/mkdir`, and the Upload and New Folder buttons that `LITE` turns on).
 - **Speed.** About 1.5 to 2 times slower than the native build (the `bench/` programs run at 470 to 700
   million instructions per second under Node, against 750 to 1180 natively).
 - **Memory.** The 4 GiB address space is a table of 1 MiB chunks, made when first written, instead of one

@@ -45,14 +45,14 @@ function writeFile(path, data) {
   FS.writeFile(path, data);
 }
 
-function walk(dir, out) {
+function walk(dir, out, dirs) {
   let names;
   try { names = FS.readdir(dir); } catch (e) { return; }
   for (const n of names) {
     if (n === "." || n === "..") continue;
     const p = dir + "/" + n;
     const st = FS.stat(p);
-    if (FS.isDir(st.mode)) walk(p, out);
+    if (FS.isDir(st.mode)) { if (dirs) dirs.push(p); walk(p, out, dirs); }
     else if (FS.isFile(st.mode)) out.push(p);
   }
 }
@@ -62,6 +62,7 @@ const latin = (d) => { let s = ""; for (let i = 0; i < d.length; i += 8192) s +=
 
 // What is stored, so that only changed files are written.
 const stored = new Map();  // path -> string form of its contents
+let storedDirs = "";       // the workspace's folders (including empty ones), as one string
 
 async function restore() {
   let db;
@@ -70,6 +71,9 @@ async function restore() {
   const keys = await asPromise(tx.objectStore("files").getAllKeys());
   const vals = await asPromise(tx.objectStore("files").getAll());
   const seeded = (await asPromise(tx.objectStore("meta").get("seeded"))) || [];
+  const dirs = (await asPromise(tx.objectStore("meta").get("dirs"))) || [];
+  for (const d of dirs) mkdirs(d);
+  storedDirs = JSON.stringify(dirs);
   keys.forEach((k, i) => { writeFile(k, vals[i]); stored.set(k, latin(vals[i])); });
   await seedExamples(seeded);
   db.close();
@@ -111,9 +115,11 @@ function schedulePersist() {
 }
 
 async function persist() {
-  const files = [];
-  walk(WORKSPACE, files);
+  const files = [], dirs = [];
+  walk(WORKSPACE, files, dirs);
   walk(BOARDS, files);
+  dirs.sort();
+  const dirsNow = JSON.stringify(dirs);
   const now = new Map();
   for (const p of files) {
     const data = FS.readFile(p);
@@ -122,16 +128,18 @@ async function persist() {
   const changed = [], gone = [];
   for (const [p, d] of now) { const s = latin(d); if (stored.get(p) !== s) changed.push([p, d, s]); }
   for (const p of stored.keys()) if (!now.has(p)) gone.push(p);
-  if (!changed.length && !gone.length) return;
+  if (!changed.length && !gone.length && dirsNow === storedDirs) return;
   const db = await idb();
-  const tx = db.transaction("files", "readwrite");
+  const tx = db.transaction(["files", "meta"], "readwrite");
   const st = tx.objectStore("files");
+  if (dirsNow !== storedDirs) tx.objectStore("meta").put(dirs, "dirs");
   for (const [p, d] of changed) st.put(new Uint8Array(d), p);
   for (const p of gone) st.delete(p);
   await done(tx);
   db.close();
   for (const [p, , s] of changed) stored.set(p, s);
   for (const p of gone) stored.delete(p);
+  storedDirs = dirsNow;
 }
 
 // ---------------------------------------------------------------- the API
@@ -149,7 +157,7 @@ function call(method, target, body) {
   return { status, type: M.UTF8ToString(M._titan_type()), body: out };
 }
 
-const MUTATES = /^\/api\/(save|boards\/save|boards\/delete|openfolder)\b/;
+const MUTATES = /^\/api\/(save|mkdir|boards\/save|boards\/delete|openfolder)\b/;
 
 async function handle(msg) {
   const { id, method, target, body } = msg;

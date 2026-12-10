@@ -66,6 +66,9 @@ header .brand svg { width: 16px; height: 16px; }
 .litebadge { display: none; margin-left: 2px; padding: 0 6px; border-radius: 9px; background: #c47a28; color: #fff;
   font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 16px; cursor: help; }
 .lite .litebadge { display: inline-block; }
+.liteonly { display: none !important; }
+.lite .xactions button.liteonly { display: grid !important; }
+#xtree.dropping { outline: 1px dashed var(--focus); outline-offset: -3px; }
 .lite #actChat, .lite #chat, .lite #targetLbl, .lite #targetBoards, .lite #xOpen, .lite #xEmptyOpen { display: none !important; }
 header .sep { width: 1px; height: 18px; background: var(--border); margin: 0 6px; }
 button { background: var(--btn2); color: var(--btn2-fg); border: 1px solid transparent; border-radius: 2px; padding: 3px 10px; cursor: pointer; line-height: 18px; }
@@ -475,12 +478,16 @@ body.resizing-h, body.resizing-h * { cursor: ns-resize !important; }
       <span class="name" id="xfolder">Workspace</span>
       <span class="xactions">
         <button id="xOpen" title="Open Folder…"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z"/><path d="M8 7.5v4M6 9.5l2-2 2 2"/></svg></button>
+        <button id="xNewDir" class="liteonly" title="New Folder…"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H8L6.5 3.5h-4a1 1 0 0 0-1 1z"/><path d="M8 7v4M6 9h4"/></svg></button>
+        <button id="xUpload" class="liteonly" title="Upload .asm Files…"><svg viewBox="0 0 16 16"><path d="M8 11V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/></svg></button>
         <button id="xNew" title="New File…"><svg viewBox="0 0 16 16"><path d="M9.5 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4"/><path d="M9.5 1.5V5H13v3"/><path d="M12 10.5v4M10 12.5h4"/></svg></button>
         <button id="xRefresh" title="Refresh Explorer"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M12 1.5v3h-3"/></svg></button>
         <button id="xCollapse" title="Collapse Folders in Explorer"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5.5 8h5"/></svg></button>
       </span>
     </div>
     <div id="xtree" tabindex="0" role="tree"></div>
+    <input type="file" id="upFiles" accept=".asm,.s" multiple hidden>
+    <input type="file" id="upDir" webkitdirectory hidden>
     <div class="sash v" id="xsash" title="Drag to resize · double-click to reset"></div>
   </aside>
   <aside id="chat" aria-label="AI Chat">
@@ -768,7 +775,7 @@ function updateFileLabel() {
 
 /* ---------- files ---------- */
 /* Explorer: a tree of the .asm/.s files in the workspace folder */
-const X = { files: [], open: new Set(JSON.parse(localStorage.getItem("mips.explorer.open") || "[]")), sel: null,
+const X = { files: [], dirs: [], kind: "file", open: new Set(JSON.parse(localStorage.getItem("mips.explorer.open") || "[]")), sel: null,
             creating: null, err: "", sectionOpen: true };
 const dirOf = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
 const ICON_CHEVRON = `<svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>`;
@@ -776,6 +783,7 @@ const STARTER = ".data\nmsg: .asciiz \"Hello, Titan!\\n\"\n\n.text\nmain:\n\tli 
 
 async function loadFileList(select) {
   X.files = await api("/api/files");
+  X.dirs = LITE ? await api("/api/folders").catch(() => []) : [];  // empty folders, which the file list cannot show
   if (select) revealInExplorer(select);
   renderExplorer();
 }
@@ -786,6 +794,14 @@ function revealInExplorer(path) {
 }
 function buildTree() {
   const root = { dirs: new Map(), files: [] };
+  for (const d of X.dirs) {
+    let node = root, path = "";
+    for (const part of d.split("/")) {
+      path = path ? path + "/" + part : part;
+      if (!node.dirs.has(part)) node.dirs.set(part, { name: part, path, dirs: new Map(), files: [] });
+      node = node.dirs.get(part);
+    }
+  }
   for (const p of X.files) {
     const parts = p.split("/");
     let node = root, path = "";
@@ -803,7 +819,7 @@ function renderExplorer() {
   const cmp = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
   const guides = depth => '<span class="ig"></span>'.repeat(depth);
   let html = "";
-  const inputRow = depth => `<div class="xrow" style="padding-left:20px">${guides(depth)}<span class="fi">asm</span><input type="text" id="xNewName" spellcheck="false" placeholder="name.asm"${X.err ? ' class="bad"' : ""}></div>` +
+  const inputRow = depth => `<div class="xrow" style="padding-left:20px">${guides(depth)}<span class="fi">${X.kind === "dir" ? "dir" : "asm"}</span><input type="text" id="xNewName" spellcheck="false" placeholder="${X.kind === "dir" ? "folder name" : "name.asm"}"${X.err ? ' class="bad"' : ""}></div>` +
     (X.err ? `<div class="xerr" style="margin-left:${40 + depth * 9}px">${esc(X.err)}</div>` : "");
   const walk = (node, depth) => {
     if (X.creating === (node.path || "")) html += inputRow(depth);
@@ -820,7 +836,7 @@ function renderExplorer() {
     }
   };
   walk(buildTree(), 0);
-  if (!X.files.length && X.creating === null)
+  if (!X.files.length && !X.dirs.length && X.creating === null)
     html = `<div class="xempty">This folder has no .asm or .s files yet.<br><br><button class="primary" id="xEmptyNew">New File</button> <button id="xEmptyOpen">Open Folder…</button></div>`;
   tree.innerHTML = html;
   const inp = $("xNewName");
@@ -861,7 +877,8 @@ $("xtree").addEventListener("keydown", e => {
 });
 
 // New file: an inline name box in the selected folder, like VS Code.
-function startNewFile() {
+function startNewFile(kind = "file") {
+  X.kind = kind;
   showExplorer(true);
   const sel = X.sel || "";
   const dir = sel.endsWith("/") ? sel.slice(0, -1) : dirOf(sel);
@@ -870,14 +887,33 @@ function startNewFile() {
   renderExplorer();
 }
 function newFileError(name) {
-  if (!name) return "A file name must be provided.";
-  if (/[\\:*?"<>|]/.test(name) || name.includes("..") || name.startsWith("/")) return `The name ${name} is not valid as a file name.`;
+  const what = X.kind === "dir" ? "folder" : "file";
+  if (!name) return `A ${what} name must be provided.`;
+  if (/[\\:*?"<>|]/.test(name) || name.includes("..") || name.startsWith("/")) return `The name ${name} is not valid as a ${what} name.`;
+  if (X.kind === "dir" && name.split("/").some(part => !part || part.startsWith(".") || part === "build" || part === "node_modules"))
+    return `The name ${name} is not valid as a folder name.`;
   return "";
 }
 async function finishNewFile(commit) {
   const inp = $("xNewName"); if (!inp || X.busyCreate) return;
   const name = inp.value.trim();
-  if (!commit || !name) { X.creating = null; X.err = ""; renderExplorer(); return; }
+  if (!commit || !name) { X.creating = null; X.err = ""; X.kind = "file"; renderExplorer(); return; }
+  if (X.kind === "dir") {
+    const path = (X.creating ? X.creating + "/" : "") + name.replace(/\/+$/, "");
+    X.err = newFileError(name) || (X.dirs.includes(path) || X.files.includes(path) ? `A file or folder ${name} already exists at this location. Please choose a different name.` : "");
+    X.draft = name;
+    if (X.err) { renderExplorer(); return; }
+    X.busyCreate = true;
+    try {
+      await post("/api/mkdir?path=" + encodeURIComponent(path));
+      X.creating = null; X.kind = "file";
+      for (let d = path; d; d = dirOf(d)) X.open.add(d);
+      X.sel = path + "/"; saveOpenFolders();
+      await loadFileList();
+    } catch (err) { X.err = err.message; renderExplorer(); }
+    finally { X.busyCreate = false; }
+    return;
+  }
   const base = /\.(asm|s)$/i.test(name) ? name : name + ".asm";
   const path = (X.creating ? X.creating + "/" : "") + base;
   X.err = newFileError(name) || (X.files.includes(path) ? `A file ${base} already exists at this location. Please choose a different name.` : "");
@@ -902,6 +938,75 @@ $("xtree").addEventListener("focusout", e => {
   if (e.target.id === "xNewName" && !X.err) setTimeout(() => { if ($("xNewName") && document.activeElement !== $("xNewName")) finishNewFile(true); }, 0);
 });
 $("xNew").addEventListener("click", e => { e.stopPropagation(); startNewFile(); });
+$("xNewDir").addEventListener("click", e => { e.stopPropagation(); startNewFile("dir"); });
+
+/* Titan Lite: upload .asm/.s files or whole folders (a picker, or drag and drop onto the Explorer). They are
+   written into the workspace like any saved file, below the selected folder (or the one dropped on). */
+const selectedDir = () => { const sel = X.sel || ""; return sel.endsWith("/") ? sel.slice(0, -1) : dirOf(sel); };
+async function uploadEntries(list, baseDir) {
+  const isAsm = e => /\.(asm|s)$/i.test(e.path), tooBig = e => e.file.size > 8 << 20;
+  const ok = list.filter(e => isAsm(e) && !tooBig(e));
+  const skipped = list.length - ok.length;
+  const why = `only .asm and .s files up to 8 MB can be uploaded`;
+  if (!ok.length) { msg(list.length ? `Nothing uploaded: ${why} (${skipped} skipped).` : "Nothing to upload.", "err"); switchBottom("messages"); return; }
+  const target = e => (baseDir ? baseDir + "/" : "") + e.path.replace(/^\/+/, "");
+  const badName = ok.find(e => /[\\:*?"<>|]/.test(target(e)) || target(e).split("/").some(p => !p || p === ".." || p.startsWith(".")));
+  if (badName) { msg(`Nothing uploaded: ${target(badName)} is not a valid path.`, "err"); switchBottom("messages"); return; }
+  const clash = ok.filter(e => X.files.includes(target(e)));
+  if (clash.length && !confirm(`${clash.length} file${clash.length > 1 ? "s" : ""} already in this workspace will be replaced:\n\n` +
+      clash.slice(0, 8).map(target).join("\n") + (clash.length > 8 ? "\n…" : "") + "\n\nReplace?")) return;
+  let n = 0, last = "";
+  for (const e of ok) {
+    try { await post("/api/save?path=" + encodeURIComponent(target(e)), await e.file.text()); n++; last = target(e); }
+    catch (err) { msg(`Could not upload ${target(e)}: ${err.message}`, "err"); }
+  }
+  const reopen = S.path && ok.some(e => target(e) === S.path) ? S.path : "";
+  if (reopen) S.dirty = false;  // the replaced file's edits were part of what was confirmed
+  await loadFileList(last || undefined);
+  if (reopen) await openFile(reopen).catch(() => {});
+  else if (n === 1 && !S.dirty) await openFile(last).catch(() => {});
+  msg(`Uploaded ${n} file${n === 1 ? "" : "s"}${skipped ? `; skipped ${skipped} (${why})` : ""}.`);
+}
+const pickFiles = input => { input.value = ""; input.click(); };
+$("xUpload").addEventListener("click", e => { e.stopPropagation(); pickFiles($("upFiles")); });
+$("upFiles").addEventListener("change", e => {
+  const dir = selectedDir();
+  uploadEntries([...e.target.files].map(f => ({ path: f.name, file: f })), dir).catch(err => msg(err.message, "err"));
+});
+$("upDir").addEventListener("change", e => {
+  const dir = selectedDir();
+  uploadEntries([...e.target.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f })), dir).catch(err => msg(err.message, "err"));
+});
+async function entryFiles(entry, prefix, out) {
+  if (entry.isFile) out.push({ path: prefix + entry.name, file: await new Promise((res, rej) => entry.file(res, rej)) });
+  else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      if (!batch.length) break;
+      for (const c of batch) await entryFiles(c, prefix + entry.name + "/", out);
+    }
+  }
+}
+if (LITE) {
+  const tree = $("xtree");
+  const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  tree.addEventListener("dragover", e => { if (hasFiles(e)) { e.preventDefault(); tree.classList.add("dropping"); } });
+  tree.addEventListener("dragleave", e => { if (!tree.contains(e.relatedTarget)) tree.classList.remove("dropping"); });
+  tree.addEventListener("drop", async e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); tree.classList.remove("dropping");
+    const row = e.target.closest(".xrow.dir");
+    const dir = row ? row.dataset.dir : "";  // dropped on a folder: into it; elsewhere: the workspace root
+    const items = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    const list = [];
+    try {
+      if (items.length) for (const en of items) await entryFiles(en, "", list);
+      else for (const f of e.dataTransfer.files) list.push({ path: f.name, file: f });
+      await uploadEntries(list, dir);
+    } catch (err) { msg(err.message, "err"); }
+  });
+}
 $("xRefresh").addEventListener("click", e => { e.stopPropagation(); loadFileList().catch(err => msg(err.message, "err")); });
 $("xCollapse").addEventListener("click", e => { e.stopPropagation(); X.open.clear(); saveOpenFolders(); renderExplorer(); });
 $("xsection").addEventListener("click", () => {
@@ -1529,6 +1634,7 @@ function renderFileMenu() {
   const item = (act, label, kb) => `<button class="mi" data-act="${act}"><span>${label}</span>${kb ? `<span class="kb">${KEY(kb)}</span>` : ""}</button>`;
   $("fileMenu").innerHTML =
     item("new", "New File", "Ctrl+N") +
+    (LITE ? item("newDir", "New Folder…", "") + '<div class="msep"></div>' + item("uploadFiles", "Upload Files…", "") + item("uploadDir", "Upload Folder…", "") : "") +
     (LITE ? "" : '<div class="msep"></div>' +
     item("openFile", "Open File…", "Ctrl+O") +
     item("openFolder", "Open Folder…", "Ctrl+Shift+O")) +
@@ -1551,7 +1657,7 @@ $("fileMenu").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   $("fileMenu").classList.remove("open");
   if (b.dataset.recent) { openFolderPath(b.dataset.recent); return; }
-  ({ new: startNewFile, openFile: () => openDialog("file"), openFolder: () => openDialog("folder"), save, agent: showAgentSetup, chat: () => showChat() })[b.dataset.act]();
+  ({ new: () => startNewFile(), newDir: () => startNewFile("dir"), uploadFiles: () => pickFiles($("upFiles")), uploadDir: () => pickFiles($("upDir")), openFile: () => openDialog("file"), openFolder: () => openDialog("folder"), save, agent: showAgentSetup, chat: () => showChat() })[b.dataset.act]();
 });
 $("xOpen").addEventListener("click", e => { e.stopPropagation(); openDialog("folder"); });
 

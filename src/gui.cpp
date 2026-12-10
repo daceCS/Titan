@@ -172,6 +172,38 @@ void listAsm(const std::string& dir, int depth, std::vector<std::string>& out) {
   }
 }
 
+// Every folder below dir (as listAsm walks them), so that empty ones show in the Explorer too.
+void listDirs(const std::string& dir, int depth, std::vector<std::string>& out) {
+  if (depth > 4) return;
+  DIR* d = opendir(dir.empty() ? "." : dir.c_str());
+  if (!d) return;
+  std::vector<std::string> names;
+  while (dirent* e = readdir(d)) names.push_back(e->d_name);
+  closedir(d);
+  std::sort(names.begin(), names.end());
+  for (const auto& n : names) {
+    if (n[0] == '.' || n == "build" || n == "node_modules") continue;
+    std::string p = dir.empty() ? n : dir + "/" + n;
+    struct stat st;
+    if (stat(p.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+    out.push_back(p);
+    listDirs(p, depth + 1, out);
+  }
+}
+
+// A folder name the Explorer would show: no hidden names, and not the ones it skips.
+bool visibleDirPath(const std::string& p) {
+  size_t i = 0;
+  while (i <= p.size()) {
+    size_t j = p.find('/', i);
+    if (j == std::string::npos) j = p.size();
+    std::string part = p.substr(i, j - i);
+    if (part.empty() || part[0] == '.' || part == "build" || part == "node_modules") return false;
+    i = j + 1;
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------- session
 
 enum Status { ST_EMPTY, ST_READY, ST_RUNNING, ST_PAUSED, ST_INPUT, ST_DONE, ST_ERROR };
@@ -1025,6 +1057,25 @@ Response handleApi(Session& s, const Request& req, const std::string& initialFil
     std::ostringstream ss;
     ss << in.rdbuf();
     return Response{200, "text/plain; charset=utf-8", ss.str()};
+  }
+  if (p == "/api/folders") {
+    std::vector<std::string> dirs;
+    listDirs("", 0, dirs);
+    std::string js = "[";
+    for (size_t i = 0; i < dirs.size(); i++) js += (i ? "," : "") + jsonStr(dirs[i]);
+    return Response{200, "application/json", js + "]"};
+  }
+  if (p == "/api/mkdir" && req.method == "POST") {
+    std::string path = req.q("path");
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    if (!safePath(path) || !visibleDirPath(path)) return err(400, "invalid folder name");
+    std::error_code ec;
+    auto dir = pathFromUtf8(path);
+    if (std::filesystem::is_regular_file(dir, ec)) return err(409, "a file named " + path + " already exists");
+    if (std::filesystem::is_directory(dir, ec)) return err(409, "the folder " + path + " already exists");
+    std::filesystem::create_directories(dir, ec);
+    if (ec) return err(500, "cannot create " + path + ": " + ec.message());
+    return Response{200, "application/json", "{\"ok\":true}"};
   }
   if (p == "/api/save" && req.method == "POST") {
     std::string path = req.q("path");
