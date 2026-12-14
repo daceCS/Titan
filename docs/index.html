@@ -1,399 +1,725 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-type="software">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Titan: the fastest MARS-compatible MIPS simulator for Mac and Windows</title>
-<meta name="description" content="Titan is the fastest MARS-compatible MIPS assembler, simulator and IDE, for macOS and Windows. About 100 times faster than MARS, no Java needed, and a 1.7 GiB heap.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="theme-color" content="#05070b">
+<title>Titan: Timed Instruction Tracer and Assembly Navigator</title>
+<meta name="description" content="Titan is a MARS-compatible MIPS assembler, simulator and IDE for macOS and Windows. It runs MARS programs unchanged, about a hundred times faster, with no Java to install.">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2">
 <link rel="icon" type="image/png" sizes="256x256" href="icon.png?v=2">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #15181e; --panel: #1d2128; --panel2: #232831; --border: #2e343e;
-  --text: #e6e9ef; --muted: #9aa3b2; --accent: #4f9cf7; --accent2: #2f7de1;
-  --green: #4ade80; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --bg: #05070b;
+  --ink: #ecebe8;
+  --ink-2: #c2c7d0;
+  --ink-3: #929aa8;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-2: rgba(255, 255, 255, 0.18);
+  --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --nav: 64px;
+  --gut: 40px;
+  /* Size of the square the planet is drawn in. The globe fills about two thirds of it. */
+  --planet: min(150svh, 140vw);
 }
+
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body { margin: 0; background: var(--bg); color: var(--text);
-  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
-code, pre { font-family: var(--mono); }
-code { background: var(--panel2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; font-size: .9em; }
-pre { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px;
-  overflow-x: auto; font-size: 14px; line-height: 1.55; margin: 0; }
-pre .c { color: #7c8595; }
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
 
-nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
-nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--text); }
-nav .brand img { width: 32px; height: 32px; }
-nav .links { display: flex; gap: 22px; font-size: 15px; }
-nav .links a { color: var(--muted); }
-nav .links a:hover { color: var(--text); text-decoration: none; }
+html {
+  background: var(--bg);
+  scroll-padding-top: var(--nav);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
 
-.hero { text-align: center; padding: 56px 0 40px; }
-.hero img.logo { width: 112px; height: 112px; }
-.hero h1 { font-size: 52px; line-height: 1.1; margin: 18px 0 14px; letter-spacing: -0.02em; }
-.hero p.lead { font-size: 20px; color: var(--muted); max-width: 680px; margin: 0 auto 30px; }
-.buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-.btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 10px;
-  font-weight: 600; font-size: 16px; border: 1px solid var(--border); color: var(--text); background: var(--panel2); }
-.btn:hover { text-decoration: none; border-color: #46505e; }
-.btn.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
-.btn.primary:hover { background: var(--accent); border-color: var(--accent); }
-.req { color: var(--muted); font-size: 14px; margin-top: 14px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 17px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
 
-.shot { margin: 34px auto 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--border);
-  box-shadow: 0 30px 80px rgba(0,0,0,.45); }
-.shot img { display: block; width: 100%; height: auto; }
+::selection { background: rgba(236, 235, 232, 0.9); color: var(--bg); }
 
-section { padding: 64px 0 0; }
-section h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.01em; }
-section p.sub { color: var(--muted); margin: 0 0 28px; max-width: 720px; }
+a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  transition: text-decoration-color 0.2s ease, color 0.2s ease;
+}
+a:hover { text-decoration-color: var(--ink); }
 
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
-.stat .num { font-size: 36px; font-weight: 700; color: var(--green); line-height: 1.1; }
-.stat .lbl { color: var(--muted); font-size: 15px; margin-top: 6px; }
+:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; }
-.card h3 { margin: 0 0 6px; font-size: 17px; }
-.card p { margin: 0; color: var(--muted); font-size: 15px; }
+code, pre, .num { font-family: var(--mono); }
+code { font-size: 0.88em; color: var(--ink); }
+pre {
+  margin: 0;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(5, 7, 11, 0.72);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink);
+  overflow-x: auto;
+}
+pre .c { color: var(--ink-3); }
 
-table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border);
-  border-radius: 12px; overflow: hidden; font-size: 15px; }
-th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { background: var(--panel2); font-weight: 600; }
-tr:last-child td { border-bottom: none; }
-td.yes { color: var(--green); }
-td.no { color: #f87171; }
-td:first-child { color: var(--muted); }
-.note { color: var(--muted); font-size: 14px; margin-top: 12px; }
-.bench-h { font-size: 22px; margin: 44px 0 8px; }
-.bench-isa { font-size: 17px; margin: 28px 0 10px; }
-.bench-isa span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
-table.bench td span { display: block; color: var(--muted); font-size: 13px; }
-table.bench td:first-child { color: var(--text); }
-table.bench .r { text-align: right; white-space: nowrap; }
-table.bench td.x { color: var(--green); font-weight: 700; }
-.table-scroll { overflow-x: auto; }
+.skip {
+  position: fixed;
+  top: -60px;
+  left: 16px;
+  z-index: 50;
+  padding: 10px 14px;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 6px;
+  text-decoration: none;
+  font-size: 14px;
+}
+.skip:focus { top: 12px; }
 
-ol.steps { padding-left: 22px; margin: 0; }
-ol.steps li { margin-bottom: 10px; }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
-.two h3 { margin: 0 0 10px; font-size: 18px; }
+.wrap {
+  width: min(100% - 2 * var(--gut), 1280px);
+  margin: 0 auto;
+}
+.col {
+  width: min(100% - 2 * var(--gut), 820px);
+  margin: 0 auto;
+}
 
-footer { margin-top: 80px; padding: 28px 0 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
-footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+/* Titan, fixed behind the page */
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.planet {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: var(--planet);
+  transform: translate(-50%, -50%) translateY(110svh);
+  will-change: transform, opacity;
+}
+#titan { display: block; width: 100%; }
 
-.tour { display: flex; flex-direction: column; gap: 48px; }
-.tour figure { margin: 0; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 32px; align-items: center; }
-.tour figure:nth-child(even) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
-.tour figure:nth-child(even) .pic { order: 2; }
-.tour .pic { border-radius: 12px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,.4); }
-.tour .pic img { display: block; width: 100%; height: auto; }
-.tour figcaption h3 { margin: 0 0 8px; font-size: 20px; }
-.tour figcaption p { margin: 0; color: var(--muted); }
-.name { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 40px; align-items: center; }
-.name img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
-.name h2 { margin-bottom: 12px; }
-.name p { color: var(--muted); margin: 0 0 12px; }
-@media (max-width: 820px) {
-  .name { grid-template-columns: 1fr; gap: 20px; }
-  .tour figure, .tour figure:nth-child(even) { grid-template-columns: 1fr; gap: 16px; }
-  .tour figure:nth-child(even) .pic { order: 0; }
-  .hero h1 { font-size: 38px; }
-  .stats, .grid, .two { grid-template-columns: 1fr; }
-  nav .links { display: none; }
+/* Navigation */
+header.nav {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--nav);
+  z-index: 20;
+  transition: background 0.3s ease, border-color 0.3s ease;
+  border-bottom: 1px solid transparent;
+}
+body.scrolled header.nav {
+  background: rgba(5, 7, 11, 0.8);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom-color: var(--line);
+}
+header.nav .wrap {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 40px;
+}
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  font-size: 16px;
+  color: var(--ink);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+body.scrolled .mark { opacity: 1; }
+.mark img { width: 22px; height: 22px; border-radius: 50%; }
+.nav-links {
+  display: flex;
+  gap: 28px;
+  margin: 0 auto;
+}
+.nav-links a, .nav-aux a {
+  font-size: 14px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.nav-links a:hover, .nav-aux a:hover,
+.nav-links a[aria-current="true"] { color: var(--ink); }
+.nav-aux { display: flex; align-items: center; gap: 24px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: rgba(5, 7, 11, 0.5);
+  color: var(--ink);
+  font: 500 15px/1 var(--sans);
+  text-decoration: none;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+}
+.btn:hover { border-color: rgba(255, 255, 255, 0.4); transform: translateY(-1px); }
+.btn:active { transform: translateY(1px); }
+.btn.solid { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.btn.solid:hover { background: #fff; border-color: #fff; }
+.btn.small { height: 34px; padding: 0 14px; font-size: 14px; border-radius: 7px; }
+
+main { position: relative; z-index: 1; }
+
+section {
+  padding: 160px 0 120px;
+  min-height: 100svh;
+}
+
+h1, h2, h3 { font-weight: 500; margin: 0; }
+h2 {
+  font-size: 52px;
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+  max-width: 16ch;
+  margin-bottom: 22px;
+}
+.lede {
+  color: var(--ink-2);
+  font-size: 18px;
+  max-width: 56ch;
+  margin: 0 0 52px;
+}
+
+/* Hero: the name at the top, the planet rising beneath it */
+.hero {
+  min-height: 100svh;
+  padding: calc(var(--nav) + 40px) 0 0;
+  text-align: center;
+}
+.hero h1 {
+  font-size: min(17vw, 25svh, 232px);
+  line-height: 0.88;
+  letter-spacing: -0.055em;
+  margin-left: -0.04em;
+}
+.expansion {
+  display: block;
+  margin: 26px 0 0;
+  font-size: min(28px, 5vw);
+  line-height: 1.3;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+}
+.hero .intro {
+  max-width: 50ch;
+  margin: 22px auto 30px;
+  font-size: 18px;
+  color: var(--ink-2);
+}
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+
+/* Benchmarks */
+.switch {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 8px;
+}
+.switch button {
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font: 500 15px/1 var(--sans);
+  color: var(--ink-3);
+  cursor: pointer;
+  border-bottom: 1px solid transparent;
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+.switch button:hover { color: var(--ink); }
+.switch button[aria-selected="true"] { color: var(--ink); border-color: var(--ink); }
+.against {
+  margin: 12px 0 20px;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.bench[hidden] { display: none; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+th, td {
+  text-align: left;
+  padding: 14px 16px 14px 0;
+  border-top: 1px solid var(--line);
+  vertical-align: baseline;
+}
+th {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--ink-3);
+  border-top: 0;
+  padding-top: 0;
+}
+td:last-child, th:last-child { padding-right: 0; }
+.r { text-align: right; white-space: nowrap; }
+.num { font-size: 14px; font-variant-numeric: tabular-nums; }
+td small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.dim { color: var(--ink-3); }
+.footnote {
+  margin: 28px 0 0;
+  max-width: 62ch;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+/* Compatibility */
+.specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 48px;
+  margin: 0;
+}
+.specs div {
+  padding: 22px 0 26px;
+  border-top: 1px solid var(--line);
+}
+.specs dt { font-weight: 500; margin-bottom: 6px; }
+.specs dd { margin: 0; color: var(--ink-2); font-size: 15.5px; }
+
+/* IDE */
+.shot {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: #0b0e14;
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6);
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.4s ease;
+}
+.shot:hover img { transform: scale(1.02); }
+.shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 20px;
+}
+.ide-head { max-width: 820px; margin: 0 auto 52px; }
+.ide-head .lede { margin-bottom: 0; }
+
+/* Install */
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px;
+  margin-bottom: 56px;
+}
+.columns h3 { font-size: 19px; margin-bottom: 14px; }
+ol.steps {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-2);
+  font-size: 15.5px;
+}
+ol.steps li { margin-bottom: 10px; padding-left: 4px; }
+ol.steps b { color: var(--ink); font-weight: 500; }
+h3.small { font-size: 16px; margin: 0 0 14px; }
+.block + h3.small { margin-top: 40px; }
+
+/* Footer */
+footer {
+  position: relative;
+  z-index: 1;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  padding: 40px 0 56px;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+footer .wrap {
+  display: flex;
+  justify-content: space-between;
+  gap: 32px;
+  flex-wrap: wrap;
+}
+footer p { margin: 0; max-width: 64ch; }
+footer nav { display: flex; gap: 24px; }
+footer a { color: var(--ink-2); }
+
+@media (max-width: 960px) {
+  :root { --gut: 24px; }
+  .nav-links { display: none; }
+  .nav-aux { margin-left: auto; }
+  h2 { font-size: 40px; }
+  section { padding: 120px 0 96px; }
+  .specs, .columns { grid-template-columns: 1fr; }
+  .columns { gap: 32px; }
+  .shots { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .nav-aux a:not(.btn) { display: none; }
+  .hero h1 { font-size: 27vw; }
+  .hero .intro { font-size: 16.5px; }
+  .actions .btn { width: 100%; }
+  h2 { font-size: 32px; }
+  .lede { font-size: 16.5px; }
+  th, td { padding-right: 10px; }
+  .hide-sm { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
 </style>
 </head>
 <body>
 
-<div class="wrap">
-  <nav>
-    <a class="brand" href="#"><img src="icon.png" alt=""> Titan</a>
-    <div class="links">
+<a class="skip" href="#content">Skip to content</a>
+
+<div class="sky" aria-hidden="true">
+  <div class="planet" id="planet">
+    <canvas id="titan" width="800" height="800"
+      style="max-width:100%; height:auto; background:#05070b"></canvas>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="mark" href="#top"><img src="icon.png" alt="">Titan</a>
+    <nav class="nav-links" aria-label="Sections">
       <a href="#speed">Speed</a>
-      <a href="#features">Features</a>
-      <a href="#tour">Screenshots</a>
+      <a href="#compatibility">Compatibility</a>
+      <a href="#ide">IDE</a>
       <a href="#mars">vs. MARS</a>
       <a href="#install">Install</a>
-      <a href="app/">Try online</a>
-      <a href="guide.html">Docs</a>
-      <a class="repo-link" href="#">Source</a>
+    </nav>
+    <div class="nav-aux">
+      <a href="guide.html">Guide</a>
+      <a class="repo-link" href="https://github.com/daceCS/Titan">GitHub</a>
+      <a class="btn solid small" href="#install">Download</a>
     </div>
-  </nav>
+  </div>
+</header>
 
-  <header class="hero">
-    <img class="logo" src="icon.png" alt="Titan app icon">
-    <h1>Titan: the fastest MARS-compatible MIPS simulator</h1>
-    <p class="lead">A MARS-compatible assembler, simulator and IDE for Mac and Windows. It runs your MARS
-      programs about 100&times; faster, with no Java to install.</p>
-    <div class="buttons">
-      <a class="btn primary dl-app" href="#install">&#11015; Download for macOS</a>
-      <a class="btn primary dl-win" href="#install">&#11015; Download for Windows</a>
-      <a class="btn" href="app/">&#9654; Try Titan Lite in your browser</a>
-      <a class="btn repo-link" href="#">View source</a>
-    </div>
-    <div class="req">macOS 13.3+ (Apple Silicon and Intel) &middot; Windows 10 and 11 (64-bit) &middot; under 1&nbsp;MB</div>
-    <div class="shot"><img src="screenshot.png" alt="The Titan IDE with the Claude Code chat open: Claude has run a Fibonacci program and explains its loop beside the editor, registers and program output" width="1600" height="1000"></div>
-  </header>
+<main id="content">
 
-  <section id="name">
-    <div class="name">
-      <img src="titan.png" loading="lazy" width="1000" height="1000"
-        alt="An illustration of Titan, the largest moon of Saturn: an orange, hazy globe lit from one side">
-      <div>
-        <h2>Why Titan?</h2>
-        <p>Titan is the largest moon of Saturn, wrapped in a thick orange haze that hides its surface.
-          It is the only moon in the solar system with a dense atmosphere of its own.</p>
-        <p>This project carries its name: a MARS-compatible MIPS assembler, simulator and IDE that runs
-          your programs about 100&times; faster and puts a coding agent next to your code.</p>
-        <p class="note">The picture is an illustration, not a photograph.</p>
+  <section class="hero" id="top">
+    <div class="wrap">
+      <h1>Titan<span class="expansion">Timed Instruction Tracer and Assembly Navigator</span></h1>
+      <p class="intro">A MIPS assembler, simulator and IDE for macOS and Windows. It runs your MARS programs unchanged, about a hundred times faster, and there is no Java to install.</p>
+      <div class="actions">
+        <a class="btn solid dl-app" href="https://github.com/daceCS/Titan/releases/latest/download/Titan-macOS.zip">Download for macOS</a>
+        <a class="btn dl-win" href="https://github.com/daceCS/Titan/releases/latest/download/titan-windows.zip">Download for Windows</a>
       </div>
     </div>
   </section>
 
   <section id="speed">
-    <h2>Speed</h2>
-    <p class="sub">Titan pre-decodes your program and runs it in a tight native interpreter, so programs
-      that take minutes in MARS finish in seconds.</p>
-    <div class="stats">
-      <div class="stat"><div class="num">~400M</div><div class="lbl">MIPS instructions per second on an ordinary program (Apple M5)</div></div>
-      <div class="stat"><div class="num">~100&times;</div><div class="lbl">faster than MARS, which runs a few million instructions per second</div></div>
-      <div class="stat"><div class="num">1.7 GiB</div><div class="lbl">of heap for <code>sbrk</code>, where MARS stops at 4 MiB</div></div>
-    </div>
-    <p class="note">The Titan figure was measured on a loop of loads, stores, ALU operations and branches
-      (359 million instructions in 0.9 s). The MARS figure is a typical rate, not measured on the same machine.</p>
+    <div class="col">
+      <h2>About a hundred times faster than MARS</h2>
+      <p class="lede">Titan decodes your program once, before it starts, and then runs it in a tight native loop. On an Apple M5 an ordinary mix of loads, stores and branches runs at around 400 million instructions a second. MARS manages a few million.</p>
 
-    <h3 id="benchmarks" class="bench-h">Benchmarks</h3>
-    <p class="sub">The same programs, run on Titan and on Specy's JavaScript simulators for each instruction set
-      they share. Both sides printed the same results wherever both finished.</p>
-    <h4 class="bench-isa">MIPS <span>vs. <a href="https://github.com/specy/mars">@specy/mips</a> 4.3.0, MARS's own Java code compiled to JavaScript</span></h4>
-    <div class="table-scroll"><table class="bench">
-      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/mips</th><th class="r">Titan is</th></tr>
-      <tr><td><b>Integer loop</b><span>ALU operations and a branch</span></td><td class="r">100.0M</td>
-        <td class="r yes">0.085 s<span>1,180M/s</span></td><td class="r">6.17 s<span>16.2M/s</span></td><td class="r x">73&times; faster</td></tr>
-      <tr><td><b>Sieve</b><span>byte loads and stores over 2 MB, 5 times</span></td><td class="r">221.2M</td>
-        <td class="r yes">0.218 s<span>1,015M/s</span></td><td class="r">14.59 s<span>15.2M/s</span></td><td class="r x">67&times; faster</td></tr>
-      <tr><td><b>Recursive fib(30)</b><span>calls and stack traffic</span></td><td class="r">26.9M</td>
-        <td class="r yes">0.029 s<span>915M/s</span></td><td class="r">2.72 s<span>9.9M/s</span></td><td class="r x">92&times; faster</td></tr>
-      <tr><td><b>Floating point</b><span>double-precision integration of &pi;</span></td><td class="r">70.0M</td>
-        <td class="r yes">0.092 s<span>765M/s</span></td><td class="r">9.62 s<span>7.3M/s</span></td><td class="r x">105&times; faster</td></tr>
-    </table></div>
+      <div class="switch" role="tablist" aria-label="Instruction set">
+        <button type="button" role="tab" aria-selected="true" data-bench="mips">MIPS</button>
+        <button type="button" role="tab" aria-selected="false" data-bench="riscv">RISC-V</button>
+        <button type="button" role="tab" aria-selected="false" data-bench="x86">x86</button>
+      </div>
 
-    <h4 class="bench-isa">Titan Lite <span>in your browser (WebAssembly), vs. the same <a href="https://github.com/specy/mars">@specy/mips</a> 4.3.0</span></h4>
-    <div class="table-scroll"><table class="bench">
-      <tr><th>Program</th><th class="r">Instructions</th><th class="r"><a href="app/">Titan Lite</a></th><th class="r">Titan app</th><th class="r">@specy/mips</th><th class="r">Titan Lite is</th></tr>
-      <tr><td><b>Integer loop</b></td><td class="r">100.0M</td>
-        <td class="r yes">0.121 s<span>826M/s</span></td><td class="r">0.082 s<span>1,220M/s</span></td><td class="r">4.47 s<span>22.4M/s</span></td><td class="r x">37&times; faster</td></tr>
-      <tr><td><b>Sieve</b></td><td class="r">221.2M</td>
-        <td class="r yes">0.308 s<span>718M/s</span></td><td class="r">0.229 s<span>966M/s</span></td><td class="r">12.13 s<span>18.2M/s</span></td><td class="r x">39&times; faster</td></tr>
-      <tr><td><b>Recursive fib(30)</b></td><td class="r">26.9M</td>
-        <td class="r yes">0.056 s<span>481M/s</span></td><td class="r">0.031 s<span>869M/s</span></td><td class="r">1.91 s<span>14.1M/s</span></td><td class="r x">34&times; faster</td></tr>
-      <tr><td><b>Floating point</b></td><td class="r">70.0M</td>
-        <td class="r yes">0.139 s<span>504M/s</span></td><td class="r">0.091 s<span>769M/s</span></td><td class="r">8.65 s<span>8.1M/s</span></td><td class="r x">62&times; faster</td></tr>
-    </table></div>
-    <p class="note">Titan Lite is the browser version: the same simulator and IDE compiled to WebAssembly, about 1.4 to 1.8 times
-      slower than the app. All three columns were measured in one session on an Apple M5, so they differ a little from the
-      table above (run on another day). Titan Lite ran in Chrome through the page's own worker, median of five runs after a
-      warm-up; the app is the command line (<code>titan nc sm stats</code>), median of five; @specy/mips ran once in Node's V8
-      with undo off. Every run printed the same results. The int8 matrix-multiply kernels, which the app runs on several
-      threads, are the biggest gap: Lite reaches 2,800M/s there against 6,500M/s.</p>
+      <div class="bench" id="bench-mips">
+        <p class="against">Against <a href="https://github.com/specy/mars">@specy/mips</a> 4.3.0, the MARS Java code compiled to JavaScript.</p>
+        <table>
+          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">Titan</th><th class="r">@specy/mips</th><th class="r">Faster</th></tr>
+          <tr><td>Integer loop</td><td class="r num dim hide-sm">100.0M</td><td class="r num">0.085 s<small>1,180M/s</small></td><td class="r num dim">6.17 s<small>16.2M/s</small></td><td class="r num">73&times;</td></tr>
+          <tr><td>Sieve, 2&nbsp;MB</td><td class="r num dim hide-sm">221.2M</td><td class="r num">0.218 s<small>1,015M/s</small></td><td class="r num dim">14.59 s<small>15.2M/s</small></td><td class="r num">67&times;</td></tr>
+          <tr><td>Recursive fib(30)</td><td class="r num dim hide-sm">26.9M</td><td class="r num">0.029 s<small>915M/s</small></td><td class="r num dim">2.72 s<small>9.9M/s</small></td><td class="r num">92&times;</td></tr>
+          <tr><td>Floating point</td><td class="r num dim hide-sm">70.0M</td><td class="r num">0.092 s<small>765M/s</small></td><td class="r num dim">9.62 s<small>7.3M/s</small></td><td class="r num">105&times;</td></tr>
+        </table>
+      </div>
 
-    <h4 class="bench-isa">RISC-V <span>vs. <a href="https://github.com/specy/rars">@specy/risc-v</a> 4.3.0, RARS compiled to JavaScript; one source file runs on both</span></h4>
-    <div class="table-scroll"><table class="bench">
-      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/risc-v</th><th class="r">Titan is</th></tr>
-      <tr><td><b>Integer loop</b></td><td class="r">100.0M</td>
-        <td class="r yes">0.065 s<span>1,540M/s</span></td><td class="r">6.05 s<span>16.5M/s</span></td><td class="r x">93&times; faster</td></tr>
-      <tr><td><b>Sieve</b></td><td class="r">199.5M</td>
-        <td class="r yes">0.645 s<span>309M/s</span></td><td class="r">11.36 s<span>17.6M/s</span></td><td class="r x">18&times; faster</td></tr>
-      <tr><td><b>Recursive fib(30)</b></td><td class="r">25.6M</td>
-        <td class="r yes">0.114 s<span>224M/s</span></td><td class="r">2.81 s<span>9.1M/s</span></td><td class="r x">25&times; faster</td></tr>
-    </table></div>
+      <div class="bench" id="bench-riscv" hidden>
+        <p class="against">Against <a href="https://github.com/specy/rars">@specy/risc-v</a> 4.3.0, RARS compiled to JavaScript. One source file runs on both.</p>
+        <table>
+          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">Titan</th><th class="r">@specy/risc-v</th><th class="r">Faster</th></tr>
+          <tr><td>Integer loop</td><td class="r num dim hide-sm">100.0M</td><td class="r num">0.065 s<small>1,540M/s</small></td><td class="r num dim">6.05 s<small>16.5M/s</small></td><td class="r num">93&times;</td></tr>
+          <tr><td>Sieve</td><td class="r num dim hide-sm">199.5M</td><td class="r num">0.645 s<small>309M/s</small></td><td class="r num dim">11.36 s<small>17.6M/s</small></td><td class="r num">18&times;</td></tr>
+          <tr><td>Recursive fib(30)</td><td class="r num dim hide-sm">25.6M</td><td class="r num">0.114 s<small>224M/s</small></td><td class="r num dim">2.81 s<small>9.1M/s</small></td><td class="r num">25&times;</td></tr>
+        </table>
+      </div>
 
-    <h4 class="bench-isa">x86 <span>vs. <a href="https://github.com/specy/x86-js">@specy/x86</a> 7.0.0, the blink x86-64 emulator compiled to WebAssembly</span></h4>
-    <div class="table-scroll"><table class="bench">
-      <tr><th>Program</th><th class="r">Instructions</th><th class="r">Titan</th><th class="r">@specy/x86</th><th class="r">Titan is</th></tr>
-      <tr><td><b>Integer loop</b></td><td class="r">140.0M</td>
-        <td class="r yes">0.075 s<span>1,870M/s</span></td><td class="r">&asymp;2.3 s<span>60M/s, stopped at 100M</span></td><td class="r x">~31&times; faster</td></tr>
-      <tr><td><b>Sieve</b></td><td class="r">177.8M</td>
-        <td class="r yes">0.704 s<span>253M/s</span></td><td class="r">&asymp;3 s<span>~59M/s, stopped in pass 3</span></td><td class="r x">~4&times; faster</td></tr>
-      <tr><td><b>Recursive fib(30)</b></td><td class="r">20.2M</td>
-        <td class="r yes">0.136 s<span>148M/s</span></td><td class="r">0.369 s<span>55M/s</span></td><td class="r x">2.7&times; faster</td></tr>
-    </table></div>
+      <div class="bench" id="bench-x86" hidden>
+        <p class="against">Against <a href="https://github.com/specy/x86-js">@specy/x86</a> 7.0.0, the blink emulator compiled to WebAssembly. It stops a program after about 1.7&nbsp;s, so two of its totals are estimates.</p>
+        <table>
+          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">Titan</th><th class="r">@specy/x86</th><th class="r">Faster</th></tr>
+          <tr><td>Integer loop</td><td class="r num dim hide-sm">140.0M</td><td class="r num">0.075 s<small>1,870M/s</small></td><td class="r num dim">&asymp;2.3 s<small>60M/s</small></td><td class="r num">~31&times;</td></tr>
+          <tr><td>Sieve</td><td class="r num dim hide-sm">177.8M</td><td class="r num">0.704 s<small>253M/s</small></td><td class="r num dim">&asymp;3 s<small>~59M/s</small></td><td class="r num">~4&times;</td></tr>
+          <tr><td>Recursive fib(30)</td><td class="r num dim hide-sm">20.2M</td><td class="r num">0.136 s<small>148M/s</small></td><td class="r num dim">0.369 s<small>55M/s</small></td><td class="r num">2.7&times;</td></tr>
+        </table>
+      </div>
 
-    <p class="note">Measured on an Apple M5. Titan command line (<code>titan nc sm stats</code>), median of three runs for MIPS
-      and five for RISC-V and x86. MIPS runs the same speed with <code>nofuse</code>, so its numbers come from the plain
-      interpreter; RISC-V and x86 run on Unicorn, counted a translated block at a time. Specy's packages ran once per
-      program in Chromium's V8, MIPS and RISC-V with their undo history off, their fastest mode (with undo on, @specy/mips
-      ran at 8&ndash;11M/s). @specy/x86 stops a program after about 1.7 s of CPU time, so its loop and sieve rates are
-      measured up to that point and their totals estimated. Titan's x86 target is 32-bit and @specy/x86 is x86-64: the
-      programs use the same 32-bit instructions on both. The programs and both harnesses are in
-      <a class="repo-path" data-path="bench" href="#">bench/</a>.</p>
-  </section>
-
-  <section id="features">
-    <h2>Everything you use in MARS, and more</h2>
-    <p class="sub">The same instruction set, pseudo-instructions, directives and syscalls, so your
-      existing <code>.asm</code> files work unchanged.</p>
-    <div class="grid">
-      <div class="card"><h3>Full MIPS32 instruction set</h3><p>Integer ALU, mult/div, <code>madd</code>/<code>msub</code>, branches, traps, <code>lwl</code>/<code>lwr</code>, <code>ll</code>/<code>sc</code>, CP0, and the single- and double-precision FPU.</p></div>
-      <div class="card"><h3>MARS pseudo-instructions</h3><p><code>li</code>, <code>la</code>, <code>move</code>, <code>blt</code>/<code>bge</code>, <code>mul</code>/<code>rem</code>, <code>rol</code>/<code>ror</code> and the rest, expanded into the same sequences MARS uses.</p></div>
-      <div class="card"><h3>Directives and macros</h3><p><code>.data</code>, <code>.text</code>, <code>.word</code>, <code>.asciiz</code>, <code>.align</code>, <code>.eqv</code>, <code>.include</code>, and <code>.macro</code> with parameters and local labels.</p></div>
-      <div class="card"><h3>Syscalls</h3><p>Console and file I/O, <code>sbrk</code>, exit, time, sleep, <code>java.util.Random</code>-exact random numbers, and floats printed exactly as Java prints them.</p></div>
-      <div class="card"><h3>A debugger in the IDE</h3><p>Breakpoints, single-stepping, backstepping, adjustable run speed, register and FPU views with change highlighting, and a memory viewer.</p></div>
-      <div class="card"><h3>MARS tools</h3><p>Bitmap Display, Keyboard and Display MMIO, Data Cache and BHT simulators, instruction statistics, memory reference heat map, FP representation and Digital Lab Sim.</p></div>
-      <div class="card"><h3>Pipeline Simulator</h3><p>The five-stage MIPS pipeline, cycle by cycle: stalls, forwarding paths and flushed branches, with forwarding and the branch stage configurable.</p></div>
-      <div class="card"><h3>Camera and image recognition</h3><p>Stream your webcam into memory and recognise what it sees: a teachable recognizer written in MIPS. <a href="guide.html#camera">Guide</a></p></div>
-      <div class="card"><h3>AI chat built in</h3><p>Chat with Claude Code, Codex, Gemini, Copilot, Cursor and more in the side bar. They write, run and debug programs in the IDE while you watch the editor, registers and console.</p></div>
-      <div class="card"><h3>Other machines and your own boards</h3><p>Run ARM, AArch64, x86 and RISC-V programs too, on boards whose memory and instruction set are enforced. Define your own board in a form, a JSON file, or by asking an agent. <a href="guide.html#targets">Guide</a></p></div>
-      <div class="card"><h3>Works with coding agents</h3><p>An MCP server lets Claude Code, Codex and other agents assemble, run, step and inspect programs, in the open IDE or on their own.</p></div>
-      <div class="card"><h3>Exceptions</h3><p>Overflow, address errors, traps and <code>break</code> go to your <code>.ktext</code> handler at <code>0x80000180</code>, or print a MARS-style error.</p></div>
+      <p class="footnote">Measured on an Apple M5 with <code>titan nc sm stats</code>, median of several runs. RISC-V and x86 run on Unicorn and are counted a translated block at a time. The programs and both harnesses are in <a class="repo-path" data-path="bench" href="https://github.com/daceCS/Titan/tree/main/bench">bench/</a>.</p>
     </div>
   </section>
 
-  <section id="tour">
-    <h2>A closer look</h2>
-    <p class="sub">Screenshots of the macOS app. The Windows version runs the same IDE in your browser.</p>
-    <div class="tour">
-      <figure>
-        <a class="pic" href="shot-debug.png"><img src="shot-debug.png" loading="lazy" width="1600" height="1000"
-          alt="The Execute view paused at a breakpoint in a Fibonacci program, with the Explorer, the data segment, the program output and the registers that changed highlighted"></a>
-        <figcaption><h3>Debug like in MARS</h3><p>Set breakpoints in the text segment, run to them, then step
-          forwards or back. Registers that just changed are highlighted, and the data segment shows memory as
-          hex, decimal, ASCII or floats.</p></figcaption>
-      </figure>
-      <figure>
-        <a class="pic" href="shot-tools.png"><img src="shot-tools.png" loading="lazy" width="1600" height="1000"
-          alt="The Bitmap Display drawing a color gradient from memory, next to the Instruction Statistics tool and the program's source"></a>
-        <figcaption><h3>MARS's tools, built in</h3><p>The Bitmap Display, cache and branch predictor
-          simulators, instruction statistics and the rest open as windows inside the IDE and follow the program
-          while it runs. The examples folder has a program for several of them.</p></figcaption>
-      </figure>
-      <figure>
-        <a class="pic" href="shot-claude.png"><img src="shot-claude.png" loading="lazy" width="1600" height="1000"
-          alt="The Claude Code chat: Claude set a breakpoint, found that a loop ran one time too many, fixed the program and explains the bug"></a>
-        <figcaption><h3>Ask Claude Code</h3><p>Open the chat in the side bar and describe the problem. Here Claude
-          set a breakpoint, saw the loop run a sixth time over a five-number array, fixed <code>bgt</code> to
-          <code>bge</code> and reran the program, all in the window you're watching. Needs Claude Code installed
-          and signed in.</p></figcaption>
-      </figure>
+  <section id="compatibility">
+    <div class="col">
+      <h2>Compatible with MARS, down to how floats print</h2>
+      <p class="lede">The same instructions, pseudo-instructions, directives and syscalls, with the same behaviour. Assignments written for MARS assemble and run without edits.</p>
+      <dl class="specs">
+        <div><dt>Instructions</dt><dd>The MARS MIPS32 set: integer ALU, mult and div, <code>madd</code> and <code>msub</code>, traps, <code>lwl</code>/<code>lwr</code>, <code>ll</code>/<code>sc</code>, CP0 and the single- and double-precision FPU.</dd></div>
+        <div><dt>Pseudo-instructions</dt><dd><code>li</code>, <code>la</code>, <code>blt</code>, <code>mul</code>, <code>rol</code> and the rest, expanded into the same sequences MARS uses, through <code>$at</code>.</dd></div>
+        <div><dt>Directives and macros</dt><dd><code>.data</code>, <code>.word</code>, <code>.asciiz</code>, <code>.eqv</code>, <code>.include</code>, and <code>.macro</code> with parameters and local labels.</dd></div>
+        <div><dt>Syscalls</dt><dd>Console and file I/O, <code>sbrk</code> with a 1.7&nbsp;GiB heap, time and sleep, and random numbers that match <code>java.util.Random</code>.</dd></div>
+        <div><dt>Debugger</dt><dd>Breakpoints, stepping, and backstepping through the last 2,000 instructions, with changed registers highlighted.</dd></div>
+        <div><dt>Tools</dt><dd>Bitmap Display up to 4096&nbsp;&times;&nbsp;4096, MMIO keyboard and display, cache and branch predictor simulators, and a five-stage pipeline view.</dd></div>
+        <div><dt>Other instruction sets</dt><dd>RISC-V, ARM, AArch64 and x86 targets, each with its own board limits.</dd></div>
+        <div><dt>Coding agents</dt><dd>Claude Code, Codex, Gemini and others can drive the IDE from its side bar, or over an MCP server.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="ide">
+    <div class="wrap">
+      <div class="ide-head">
+        <h2>The IDE</h2>
+        <p class="lede">Editor, text segment, registers, memory and console in one window. On Windows the same IDE opens in your browser.</p>
+      </div>
+      <a class="shot" href="screenshot.png"><img src="screenshot.png" width="1600" height="1000" loading="lazy" alt="The Titan IDE: a Fibonacci program in the editor, the Claude Code chat on the left, registers on the right and program output below"></a>
+      <div class="shots">
+        <a class="shot" href="shot-debug.png"><img src="shot-debug.png" width="1600" height="1000" loading="lazy" alt="The Execute view paused at a breakpoint, with the changed registers highlighted"></a>
+        <a class="shot" href="shot-tools.png"><img src="shot-tools.png" width="1600" height="1000" loading="lazy" alt="The Bitmap Display drawing a gradient beside the Instruction Statistics tool"></a>
+        <a class="shot" href="shot-claude.png"><img src="shot-claude.png" width="1600" height="1000" loading="lazy" alt="Claude Code finding a loop that runs one time too many and fixing the branch"></a>
+      </div>
     </div>
   </section>
 
   <section id="mars">
-    <h2>Compared with MARS</h2>
-    <p class="sub">Titan covers what most courses use, including backstepping and MARS's teaching tools.</p>
-    <table>
-      <tr><th></th><th>MARS</th><th>Titan</th></tr>
-      <tr><td>Speed</td><td>a few million instructions/s</td><td class="yes">~400 million instructions/s</td></tr>
-      <tr><td>Data memory</td><td>4 MiB</td><td class="yes">~1.7 GiB heap</td></tr>
-      <tr><td>Needs Java</td><td>Yes</td><td class="yes">No, native on macOS and Windows</td></tr>
-      <tr><td>Instructions, pseudo-instructions, directives, syscalls</td><td>Yes</td><td class="yes">Yes, same behaviour</td></tr>
-      <tr><td>Editor, breakpoints, stepping, register and memory views</td><td>Yes</td><td class="yes">Yes</td></tr>
-      <tr><td>Command line (<code>java -jar Mars.jar</code> options)</td><td>Yes</td><td class="yes">Yes, same option names</td></tr>
-      <tr><td>Backstepping</td><td>Yes</td><td class="yes">Yes, last 2,000 instructions</td></tr>
-      <tr><td>Tools: Bitmap Display, MMIO keyboard and display, cache and BHT simulators, instruction statistics, memory map, FP representation, Digital Lab Sim</td><td>Yes</td><td class="yes">Yes</td></tr>
-      <tr><td>AI coding assistant</td><td>No</td><td class="yes">Claude Code chat in the IDE, and an MCP server for Claude Code and Codex</td></tr>
-      <tr><td>Mars Bot, Scavenger Hunt, Screen Magnifier</td><td>Yes</td><td class="no">No</td></tr>
-      <tr><td>Dialog syscalls (50&ndash;59)</td><td>Dialog boxes</td><td>Print to the console</td></tr>
-    </table>
+    <div class="col">
+      <h2>Compared with MARS</h2>
+      <p class="lede">Titan covers what most courses use. A few of the MARS extras are not there yet.</p>
+      <table>
+        <tr><th></th><th>MARS</th><th>Titan</th></tr>
+        <tr><td>Speed</td><td class="dim">A few million instructions/s</td><td>About 400 million instructions/s</td></tr>
+        <tr><td>Heap</td><td class="dim">4 MiB</td><td>1.7 GiB</td></tr>
+        <tr><td>Needs Java</td><td class="dim">Yes</td><td>No</td></tr>
+        <tr><td>Instructions, directives, syscalls</td><td class="dim">Yes</td><td>Yes, same behaviour</td></tr>
+        <tr><td>Command-line options</td><td class="dim">Yes</td><td>Yes, same names</td></tr>
+        <tr><td>Backstepping</td><td class="dim">Yes</td><td>Last 2,000 instructions</td></tr>
+        <tr><td>Pipeline view</td><td class="dim">No</td><td>Five stages, cycle by cycle</td></tr>
+        <tr><td>Coding agents</td><td class="dim">No</td><td>Side bar chat and MCP</td></tr>
+        <tr><td>Mars Bot, Scavenger Hunt, Screen Magnifier</td><td class="dim">Yes</td><td class="dim">No</td></tr>
+        <tr><td>Dialog syscalls 50&ndash;59</td><td class="dim">Dialog boxes</td><td class="dim">Printed to the console</td></tr>
+      </table>
+    </div>
   </section>
 
   <section id="install">
-    <h2>Install</h2>
-    <p>Or <a href="app/">run Titan Lite in your browser</a>, with nothing to install: the MIPS simulator and the same IDE.
-      Open it once and it works offline afterwards. Your programs are kept in the browser (there is no folder on
-      disk), it is about twice as slow as the app, and it has no AI chat or ARM, x86 and RISC-V boards.</p>
-    <div class="two">
-      <div>
-        <h3>macOS</h3>
-        <ol class="steps">
-          <li><a class="dl-app" href="#">Download <code>Titan-macOS.zip</code></a> and open it.</li>
-          <li>Move <b>Titan.app</b> to your Applications folder.</li>
-          <li>The first time, <b>right-click Titan.app and choose Open</b>, then Open again. The app isn't
-            notarized by Apple, so a normal double-click is blocked once. You can also go to System Settings
-            &rarr; Privacy &amp; Security and click <b>Open Anyway</b>.</li>
-          <li>Your programs live in <code>~/Documents/Titan</code>, which starts with an example,
-            <code>hello.asm</code>. <b>File &rarr; Show Workspace in Finder</b> opens it.</li>
-        </ol>
+    <div class="col">
+      <h2>Install</h2>
+      <p class="lede">macOS 13.3 or later on Apple Silicon or Intel, and Windows 10 and 11, 64-bit. Both builds are unsigned, so each system asks once before the first launch.</p>
+      <div class="columns">
+        <div>
+          <h3>macOS</h3>
+          <ol class="steps">
+            <li><a class="dl-app" href="https://github.com/daceCS/Titan/releases/latest/download/Titan-macOS.zip">Download Titan-macOS.zip</a> and open it.</li>
+            <li>Move <b>Titan.app</b> to Applications.</li>
+            <li>The first time, right-click it and choose <b>Open</b>.</li>
+            <li>Your programs live in <code>~/Documents/Titan</code>.</li>
+          </ol>
+        </div>
+        <div>
+          <h3>Windows</h3>
+          <ol class="steps">
+            <li><a class="dl-win" href="https://github.com/daceCS/Titan/releases/latest/download/titan-windows.zip">Download titan-windows.zip</a> and extract it.</li>
+            <li>Open <b>titan.exe</b>. If SmartScreen appears, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+            <li>The IDE opens in your browser. Keep the console window open while you work.</li>
+            <li>Your programs live in <code>Documents\Titan</code>.</li>
+          </ol>
+        </div>
       </div>
-      <div id="windows">
-        <h3>Windows</h3>
-        <ol class="steps">
-          <li><a class="dl-win" href="#">Download <code>titan-windows.zip</code></a>, right-click it and choose
-            <b>Extract All</b>.</li>
-          <li>Double-click <b>titan.exe</b>. If Windows says it protected your PC, click <b>More info</b>, then
-            <b>Run anyway</b>. The app isn't signed, so Windows warns once.</li>
-          <li>The IDE opens in your web browser. Keep the small Titan console window open while you work, and close
-            it to quit.</li>
-          <li>Your programs live in <code>Documents\Titan</code>, which starts with <code>hello.asm</code>.</li>
-        </ol>
-      </div>
-    </div>
-    <div class="two" style="margin-top:32px">
-      <div id="cli">
-        <h3>The command-line tool</h3>
-        <p style="margin-top:0;color:var(--muted)">Uses the MARS option names.
-          <a class="dl-cli-file" href="#">Download <code>titan</code></a>, then:</p>
-<pre><span class="c"># make it runnable and clear the download flag</span>
-chmod +x titan &amp;&amp; xattr -d com.apple.quarantine titan
 
-./titan nc program.asm           <span class="c"># run</span>
-./titan nc program.asm pa a b    <span class="c"># program arguments</span>
-./titan nc ic stats program.asm  <span class="c"># instruction count + speed</span>
-./titan gui                      <span class="c"># IDE in your browser</span>
-./titan h                        <span class="c"># all options</span></pre>
-        <p class="note">On Windows, <code>titan.exe</code> from the zip is the same tool:
-          <code>titan nc program.asm</code> in PowerShell or Command Prompt.</p>
-      </div>
+      <h3 class="small">Command line</h3>
+<pre class="block">titan nc program.asm             <span class="c"># run it</span>
+titan nc ic stats program.asm    <span class="c"># instruction count and speed</span>
+titan gui                        <span class="c"># the IDE in your browser</span>
+titan h                          <span class="c"># every option</span></pre>
+
+      <h3 class="small">Build from source</h3>
+<pre>git clone <span class="clone-url">https://github.com/daceCS/Titan.git</span> &amp;&amp; cd <span class="clone-dir">Titan</span>
+make &amp;&amp; make test    <span class="c"># needs a C++17 compiler</span>
+make app             <span class="c"># Titan.app, needs Swift</span></pre>
     </div>
   </section>
 
-  <section id="build">
-    <h2>Build from source</h2>
-    <p class="sub">You need a C++17 compiler and <code>make</code>. The Mac app also needs Swift, which
-      comes with the Xcode Command Line Tools. On Windows, build in an
-      <a href="https://www.msys2.org/">MSYS2</a> UCRT64 shell with <code>gcc</code>, <code>make</code> and
-      <code>vim</code> (for <code>xxd</code>) installed. There are no other dependencies.</p>
-<pre>git clone <span class="clone-url">https://github.com/OWNER/REPO.git</span> &amp;&amp; cd <span class="clone-dir">REPO</span>
-make            <span class="c"># command-line tool: build/titan</span>
-make test       <span class="c"># regression tests</span>
-make app        <span class="c"># build/Titan.app</span>
-make install    <span class="c"># copy it to /Applications</span></pre>
-  </section>
-</div>
+</main>
 
 <footer>
   <div class="wrap">
-    <div>Titan is a clean reimplementation of MARS's behaviour and contains no MARS code.
-      MARS was written by Pete Sanderson and Kenneth Vollmar.</div>
-    <div><a class="repo-link" href="#">Source on GitHub</a></div>
+    <p>Titan is a clean reimplementation of MARS's behaviour and contains no MARS code. MARS was written by Pete Sanderson and Kenneth Vollmar. Titan is free software under the GPL.</p>
+    <nav aria-label="Footer">
+      <a href="guide.html">User guide</a>
+      <a class="repo-link" href="https://github.com/daceCS/Titan">Source on GitHub</a>
+    </nav>
   </div>
 </footer>
 
+<script src="./titan-renderer.js"></script>
 <script>
-// On GitHub Pages (OWNER.github.io/REPO/), point every link at this repository and its latest release.
+// On GitHub Pages, point links at this repository and its latest release.
 (function () {
   var m = location.hostname.match(/^([^.]+)\.github\.io$/i);
   if (!m) return;
   var owner = m[1], repo = location.pathname.split("/").filter(Boolean)[0] || (owner + ".github.io");
-  var base = "https://github.com/" + owner + "/" + repo;
-  var dl = base + "/releases/latest/download/";
+  var base = "https://github.com/" + owner + "/" + repo, dl = base + "/releases/latest/download/";
   function set(sel, href) { document.querySelectorAll(sel).forEach(function (a) { a.href = href; }); }
   set(".repo-link", base);
   document.querySelectorAll(".repo-path").forEach(function (a) { a.href = base + "/tree/main/" + a.dataset.path; });
   set(".dl-app", dl + "Titan-macOS.zip");
-  set(".dl-cli-file", dl + "titan");
   set(".dl-win", dl + "titan-windows.zip");
   document.querySelectorAll(".clone-url").forEach(function (e) { e.textContent = base + ".git"; });
   document.querySelectorAll(".clone-dir").forEach(function (e) { e.textContent = repo; });
+})();
+
+// Benchmark switch
+document.querySelectorAll(".switch button").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    document.querySelectorAll(".switch button").forEach(function (b) {
+      b.setAttribute("aria-selected", String(b === btn));
+    });
+    document.querySelectorAll(".bench").forEach(function (t) {
+      t.hidden = t.id !== "bench-" + btn.dataset.bench;
+    });
+  });
+});
+
+// Titan
+const canvas = document.getElementById("titan");
+const drawTitan = createTitanRenderer(canvas);
+
+drawTitan({ yaw: 0, pitch: 0.71, distance: 3.18 });
+
+(function () {
+  var planet = document.getElementById("planet");
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  function ease(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  // Where the page is decides how Titan looks.
+  // In the first screen the planet rises from below the name to the middle of the screen
+  // and dims so text stays readable. Over the whole page it turns about 170 degrees west
+  // and tips from the north pole down past the equator, staying on the sunlit side.
+  function target() {
+    var vh = window.innerHeight;
+    var max = Math.max(1, document.documentElement.scrollHeight - vh);
+    var y = window.scrollY;
+    var page = clamp(y / max, 0, 1);
+    var rise = ease(y / (vh * 0.9));
+    return {
+      yaw: 0.35 - 2.95 * page,
+      pitch: 0.71 - 0.62 * ease(page / 0.55) - 0.3 * ease((page - 0.55) / 0.45),
+      distance: 3.18 - 0.22 * rise,
+      y: vh * (1.1 - 0.6 * rise),
+      opacity: 1 - 0.62 * rise
+    };
+  }
+
+  var cur = target();
+  var frame = 0, last = 0, settle = 0;
+
+  function sharpSize() {
+    var css = planet.getBoundingClientRect().width;
+    return Math.round(clamp(css * (window.devicePixelRatio || 1) * 0.8, 800, 1100));
+  }
+
+  function draw(size) {
+    if (canvas.width !== size) { canvas.width = size; canvas.height = size; }
+    drawTitan({ yaw: cur.yaw, pitch: clamp(cur.pitch, -1.4, 1.4), distance: cur.distance });
+  }
+
+  function place() {
+    planet.style.transform = "translate(-50%, -50%) translateY(" + cur.y.toFixed(1) + "px)";
+    planet.style.opacity = cur.opacity.toFixed(3);
+    document.body.classList.toggle("scrolled", window.scrollY > 40);
+  }
+
+  function step(now) {
+    var t = target();
+    var k = reduced ? 1 : 0.14;
+    var moved = 0;
+    ["yaw", "pitch", "distance", "y", "opacity"].forEach(function (key) {
+      var d = t[key] - cur[key];
+      cur[key] += d * k;
+      moved = Math.max(moved, Math.abs(d) / (key === "y" ? 400 : 1));
+    });
+    place();
+    if (moved > 0.0015) {
+      if (now - last > 34) { last = now; draw(520); }
+      frame = requestAnimationFrame(step);
+    } else {
+      cur = t;
+      place();
+      clearTimeout(settle);
+      settle = setTimeout(function () { draw(sharpSize()); }, 120);
+      frame = 0;
+    }
+  }
+
+  function wake() { if (!frame) frame = requestAnimationFrame(step); }
+
+  window.addEventListener("scroll", wake, { passive: true });
+  window.addEventListener("resize", function () { cur = target(); place(); draw(sharpSize()); });
+
+  // First paint: place the planet for wherever the page opened, then draw it sharp.
+  cur = target();
+  place();
+  draw(sharpSize());
+
+  // Highlight active nav section while scrolling.
+  var navLinks = Array.from(document.querySelectorAll(".nav-links a"));
+  var secs = navLinks.map(function (a) { return document.querySelector(a.getAttribute("href")); }).filter(Boolean);
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      navLinks.forEach(function (a) {
+        a.setAttribute("aria-current", String(a.getAttribute("href") === "#" + e.target.id));
+      });
+    });
+  }, { rootMargin: "-40% 0px -55% 0px" });
+  secs.forEach(function (s) { obs.observe(s); });
 })();
 </script>
 </body>
