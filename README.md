@@ -224,6 +224,53 @@ registers that changed), `send_input`, `pause`, `reset`, `backstep`, `get_state`
 console output), `read_memory` (at an address, label or register) and `set_breakpoints` (by source
 line).
 
+## Test results
+
+Run on macOS (Apple Silicon) on 13 December 2026, at source commit `569f01c`, with the ARM,
+x86 and RISC-V targets built in.
+
+### Example programs ([MARS Tests](MARS%20Tests))
+
+Run one with `./build/titan nc "MARS Tests/primes.asm"`. `factorial.asm` asks for a number.
+
+| # | Case | Program and input | Expected and actual output | Result |
+|---|---|---|---|---|
+| 1 | Normal | `bubble_sort.asm`: sort 10 numbers, including negatives and zero | `-25 -7 0 3 5 14 19 42 61 88` | Pass |
+| 2 | Normal | `primes.asm`: primes from 2 to 100 | `2 3 5 7 … 89 97`, `Count: 25` | Pass |
+| 3 | Normal | `factorial.asm`, input `5` | `n! = 120` | Pass |
+| 4 | Edge: smallest input | `factorial.asm`, input `0` | `n! = 1` | Pass |
+| 5 | Edge: base case | `factorial.asm`, input `1` | `n! = 1` | Pass |
+| 6 | Edge: largest input | `factorial.asm`, input `12` | `n! = 479001600` | Pass |
+| 7 | Edge: below range | `factorial.asm`, input `-1`, then `3` | `Out of range, try again.`, then `n! = 6` | Pass |
+| 8 | Edge: would overflow 32 bits | `factorial.asm`, input `13`, then `3` | `Out of range, try again.`, then `n! = 6` | Pass |
+
+### Regression tests ([tests](tests))
+
+Each program's output and exit code are compared with its `.out` and `.code` files.
+
+| # | Case | Test | What it checks | Result |
+|---|---|---|---|---|
+| 9 | Normal | `t01_basic` | Basic syscalls, loops and immediates | Pass |
+| 10 | Normal | `t04_float` | Single and double precision arithmetic, conversions and printing | Pass |
+| 11 | Normal | `t05_recursion` | Recursive Fibonacci and factorial on the stack | Pass |
+| 12 | Edge | `t03_memory` | Signed and unsigned loads, byte order, unaligned access | Pass |
+| 13 | Edge | `t07_exceptions` | A kernel handler catches overflow and a trap, then resumes | Pass |
+| 14 | Edge: error | `t08_runtime_error` | A load from address 0 with no handler stops with exit code 1 | Pass |
+| 15 | Edge | `t12_dropoff` | A program that ends without an exit syscall | Pass |
+| 16 | Edge: error | `t25_rp2040_flash` | A store to the Pico's read-only flash stops with exit code 1 | Pass |
+| 17 | Edge: error | `t28_bad_label` | A jump to a label that does not exist fails with exit code 1 | Pass |
+
+### Full suite (`make test`)
+
+| Suite | Result |
+|---|---|
+| Regression programs | 21 passed, 0 failed |
+| Fused and unfused execution give the same output | 3412 of 3412 runs identical |
+| Tracer and backstepping | 47 passed, 0 failed |
+| Pipeline simulator | 41 passed, 0 failed |
+| ARM, x86 and RISC-V targets | 469 passed, 0 failed |
+| Simulated memory | 0 failures |
+
 ## Layout
 
 ```
@@ -248,6 +295,7 @@ src/agent.*         the IDE's AI chat: runs local coding agents and streams thei
 src/gui/index.html  the IDE page (embedded at build time)
 app/                macOS app: window wrapper (Swift), Info.plist, icon generator
 examples/           sample programs copied into ~/Documents/Titan
+MARS Tests/         bubble sort, factorial and primes programs (see Test results)
 tests/              regression programs with expected output (make test); tests/targets/ are for the other machines
 ```
 
