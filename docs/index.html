@@ -6,8 +6,8 @@
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
 <meta name="theme-color" content="#05070b">
-<title>Titan: Timed Instruction Tracer and Assembly Navigator</title>
-<meta name="description" content="Titan is a MARS-compatible MIPS assembler, simulator and IDE for macOS and Windows. It runs MARS programs unchanged, about a hundred times faster, with no Java to install.">
+<title>TITAN: Timed Instruction Tracer and Assembly Navigator</title>
+<meta name="description" content="TITAN is a MARS-compatible MIPS assembler, simulator and IDE for macOS and Windows. It runs MARS programs unchanged, about a hundred times faster, with no Java to install.">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2">
 <link rel="icon" type="image/png" sizes="256x256" href="icon.png?v=2">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -218,8 +218,7 @@ h2 {
 .hero h1 {
   font-size: min(17vw, 25svh, 232px);
   line-height: 0.88;
-  letter-spacing: -0.055em;
-  margin-left: -0.04em;
+  letter-spacing: -0.025em;
 }
 .expansion {
   display: block;
@@ -419,7 +418,7 @@ footer a { color: var(--ink-2); }
 
 <header class="nav">
   <div class="wrap">
-    <a class="mark" href="#top"><img src="icon.png" alt="">Titan</a>
+    <a class="mark" href="#top"><img src="icon.png" alt="">TITAN</a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#speed">Speed</a>
       <a href="#compatibility">Compatibility</a>
@@ -439,7 +438,7 @@ footer a { color: var(--ink-2); }
 
   <section class="hero" id="top">
     <div class="wrap">
-      <h1>Titan<span class="expansion">Timed Instruction Tracer and Assembly Navigator</span></h1>
+      <h1>TITAN<span class="expansion">Timed Instruction Tracer and Assembly Navigator</span></h1>
       <p class="intro">A MIPS assembler, simulator and IDE for macOS and Windows. It runs your MARS programs unchanged, about a hundred times faster, and there is no Java to install.</p>
       <div class="actions">
         <a class="btn solid dl-app" href="https://github.com/daceCS/Titan/releases/latest/download/Titan-macOS.zip">Download for macOS</a>
@@ -451,7 +450,7 @@ footer a { color: var(--ink-2); }
   <section id="speed">
     <div class="col">
       <h2>About a hundred times faster than MARS</h2>
-      <p class="lede">Titan decodes your program once, before it starts, and then runs it in a tight native loop. On an Apple M5 an ordinary mix of loads, stores and branches runs at around 400 million instructions a second. MARS manages a few million.</p>
+      <p class="lede">TITAN decodes your program once, before it starts, and then runs it in a tight native loop. On an Apple M5 an ordinary mix of loads, stores and branches runs at around 400 million instructions a second. MARS manages a few million.</p>
 
       <div class="switch" role="tablist" aria-label="Instruction set">
         <button type="button" role="tab" aria-selected="true" data-bench="mips">MIPS</button>
@@ -462,7 +461,7 @@ footer a { color: var(--ink-2); }
       <div class="bench" id="bench-mips">
         <p class="against">Against <a href="https://github.com/specy/mars">@specy/mips</a> 4.3.0, the MARS Java code compiled to JavaScript.</p>
         <table>
-          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">Titan</th><th class="r">@specy/mips</th><th class="r">Faster</th></tr>
+          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">TITAN</th><th class="r">@specy/mips</th><th class="r">Faster</th></tr>
           <tr><td>Integer loop</td><td class="r num dim hide-sm">100.0M</td><td class="r num">0.085 s<small>1,180M/s</small></td><td class="r num dim">6.17 s<small>16.2M/s</small></td><td class="r num">73&times;</td></tr>
           <tr><td>Sieve, 2&nbsp;MB</td><td class="r num dim hide-sm">221.2M</td><td class="r num">0.218 s<small>1,015M/s</small></td><td class="r num dim">14.59 s<small>15.2M/s</small></td><td class="r num">67&times;</td></tr>
           <tr><td>Recursive fib(30)</td><td class="r num dim hide-sm">26.9M</td><td class="r num">0.029 s<small>915M/s</small></td><td class="r num dim">2.72 s<small>9.9M/s</small></td><td class="r num">92&times;</td></tr>
@@ -473,7 +472,7 @@ footer a { color: var(--ink-2); }
       <div class="bench" id="bench-riscv" hidden>
         <p class="against">Against <a href="https://github.com/specy/rars">@specy/risc-v</a> 4.3.0, RARS compiled to JavaScript. One source file runs on both.</p>
         <table>
-          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">Titan</th><th class="r">@specy/risc-v</th><th class="r">Faster</th></tr>
+          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">TITAN</th><th class="r">@specy/risc-v</th><th class="r">Faster</th></tr>
           <tr><td>Integer loop</td><td class="r num dim hide-sm">100.0M</td><td class="r num">0.065 s<small>1,540M/s</small></td><td class="r num dim">6.05 s<small>16.5M/s</small></td><td class="r num">93&times;</td></tr>
           <tr><td>Sieve</td><td class="r num dim hide-sm">199.5M</td><td class="r num">0.645 s<small>309M/s</small></td><td class="r num dim">11.36 s<small>17.6M/s</small></td><td class="r num">18&times;</td></tr>
           <tr><td>Recursive fib(30)</td><td class="r num dim hide-sm">25.6M</td><td class="r num">0.114 s<small>224M/s</small></td><td class="r num dim">2.81 s<small>9.1M/s</small></td><td class="r num">25&times;</td></tr>
@@ -483,7 +482,7 @@ footer a { color: var(--ink-2); }
       <div class="bench" id="bench-x86" hidden>
         <p class="against">Against <a href="https://github.com/specy/x86-js">@specy/x86</a> 7.0.0, the blink emulator compiled to WebAssembly. It stops a program after about 1.7&nbsp;s, so two of its totals are estimates.</p>
         <table>
-          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">Titan</th><th class="r">@specy/x86</th><th class="r">Faster</th></tr>
+          <tr><th>Program</th><th class="r hide-sm">Instructions</th><th class="r">TITAN</th><th class="r">@specy/x86</th><th class="r">Faster</th></tr>
           <tr><td>Integer loop</td><td class="r num dim hide-sm">140.0M</td><td class="r num">0.075 s<small>1,870M/s</small></td><td class="r num dim">&asymp;2.3 s<small>60M/s</small></td><td class="r num">~31&times;</td></tr>
           <tr><td>Sieve</td><td class="r num dim hide-sm">177.8M</td><td class="r num">0.704 s<small>253M/s</small></td><td class="r num dim">&asymp;3 s<small>~59M/s</small></td><td class="r num">~4&times;</td></tr>
           <tr><td>Recursive fib(30)</td><td class="r num dim hide-sm">20.2M</td><td class="r num">0.136 s<small>148M/s</small></td><td class="r num dim">0.369 s<small>55M/s</small></td><td class="r num">2.7&times;</td></tr>
@@ -517,7 +516,7 @@ footer a { color: var(--ink-2); }
         <h2>The IDE</h2>
         <p class="lede">Editor, text segment, registers, memory and console in one window. On Windows the same IDE opens in your browser.</p>
       </div>
-      <a class="shot" href="screenshot.png"><img src="screenshot.png" width="1600" height="1000" loading="lazy" alt="The Titan IDE: a Fibonacci program in the editor, the Claude Code chat on the left, registers on the right and program output below"></a>
+      <a class="shot" href="screenshot.png"><img src="screenshot.png" width="1600" height="1000" loading="lazy" alt="The TITAN IDE: a Fibonacci program in the editor, the Claude Code chat on the left, registers on the right and program output below"></a>
       <div class="shots">
         <a class="shot" href="shot-debug.png"><img src="shot-debug.png" width="1600" height="1000" loading="lazy" alt="The Execute view paused at a breakpoint, with the changed registers highlighted"></a>
         <a class="shot" href="shot-tools.png"><img src="shot-tools.png" width="1600" height="1000" loading="lazy" alt="The Bitmap Display drawing a gradient beside the Instruction Statistics tool"></a>
@@ -529,9 +528,9 @@ footer a { color: var(--ink-2); }
   <section id="mars">
     <div class="col">
       <h2>Compared with MARS</h2>
-      <p class="lede">Titan covers what most courses use. A few of the MARS extras are not there yet.</p>
+      <p class="lede">TITAN covers what most courses use. A few of the MARS extras are not there yet.</p>
       <table>
-        <tr><th></th><th>MARS</th><th>Titan</th></tr>
+        <tr><th></th><th>MARS</th><th>TITAN</th></tr>
         <tr><td>Speed</td><td class="dim">A few million instructions/s</td><td>About 400 million instructions/s</td></tr>
         <tr><td>Heap</td><td class="dim">4 MiB</td><td>1.7 GiB</td></tr>
         <tr><td>Needs Java</td><td class="dim">Yes</td><td>No</td></tr>
@@ -588,7 +587,7 @@ make app             <span class="c"># Titan.app, needs Swift</span></pre>
 
 <footer>
   <div class="wrap">
-    <p>Titan is a clean reimplementation of MARS's behaviour and contains no MARS code. MARS was written by Pete Sanderson and Kenneth Vollmar. Titan is free software under the GPL.</p>
+    <p>TITAN is a clean reimplementation of MARS's behaviour and contains no MARS code. MARS was written by Pete Sanderson and Kenneth Vollmar. TITAN is free software under the GPL.</p>
     <nav aria-label="Footer">
       <a href="guide.html">User guide</a>
       <a class="repo-link" href="https://github.com/daceCS/Titan">Source on GitHub</a>
